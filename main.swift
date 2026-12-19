@@ -1,0 +1,262 @@
+import AppKit
+import SwiftUI
+import Combine
+
+final class Delegate: NSObject, NSApplicationDelegate {
+    let model = Model()
+    var item: NSStatusItem!
+    var window: FlowWindow!
+    var closing = false
+    var wantsPanel = false
+    var lastPress = -Double.infinity
+    var phase:CGFloat = 0
+    var motionTime:TimeInterval = 0
+    var lastFrame:CFTimeInterval = 0
+    var frameLink:AnyObject?
+    var stopLink:(()->Void)?
+    var motionID = 0
+    var timer: Timer?
+    var intervalSubscription:AnyCancellable?
+    var wakeTask: DispatchWorkItem?
+    let preview = CommandLine.arguments.contains("--preview")
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        makeWindow()
+        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(woke),name:NSWorkspace.didWakeNotification,object:nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(woke),name:NSWorkspace.screensDidWakeNotification,object:nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(sleeping),name:NSWorkspace.screensDidSleepNotification,object:nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(sleeping),name:NSWorkspace.willSleepNotification,object:nil)
+        if preview {
+            window.appearance = NSAppearance(named:CommandLine.arguments.contains("--light") ? .aqua : .darkAqua)
+            model.values = readings()
+            model.date = Date()
+            snapshot(0)
+            return
+        }
+        item = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
+        if let button = item.button {
+            button.image = NSImage(systemSymbolName:"point.3.connected.trianglepath.dotted",accessibilityDescription:"Flow") ?? NSImage(systemSymbolName:"network",accessibilityDescription:"Flow")
+            button.toolTip = L("Flow • Подключения", "Flow • Connections")
+            button.target = self
+            button.action = #selector(toggle)
+            button.sendAction(on:.leftMouseDown)
+        }
+        intervalSubscription = model.$interval.removeDuplicates().sink { [weak self] interval in
+            guard let self else { return }
+            self.timer?.invalidate()
+            self.timer = nil
+            guard interval > 0 else { return }
+            self.timer = Timer.scheduledTimer(withTimeInterval:TimeInterval(interval),repeats:true) { [weak self] _ in
+                if let self, self.window.isVisible && !self.window.isMiniaturized { self.model.refresh() }
+            }
+        }
+        installMenu()
+        NotificationCenter.default.addObserver(self,selector:#selector(localeChanged),name:NSLocale.currentLocaleDidChangeNotification,object:nil)
+        if model.showOnLaunch {
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.18) { self.firstShow() }
+        }
+    }
+    @objc func localeChanged() { if model.language == .system { model.applyLanguage() } }
+    func installMenu() {
+        item?.button?.toolTip = L("Flow • Подключения","Flow • Connections")
+        let menu = NSMenu(), root = NSMenuItem()
+        menu.addItem(root)
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle:L("Настройки Flow…", "Flow Settings…"),action:#selector(settingsShortcut),keyEquivalent:",").target = self
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle:L("Закрыть", "Close"),action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
+        appMenu.addItem(withTitle:L("Выйти из Flow", "Quit Flow"),action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        root.submenu = appMenu
+        let edit = NSMenuItem()
+        menu.addItem(edit)
+        let sub = NSMenu(title:L("Правка", "Edit"))
+        for (name,sel,key) in [(L("Вырезать", "Cut"),"cut:","x"),(L("Скопировать", "Copy"),"copy:","c"),(L("Вставить", "Paste"),"paste:","v"),(L("Выделить всё", "Select All"),"selectAll:","a")] {
+            sub.addItem(withTitle:name,action:NSSelectorFromString(sel),keyEquivalent:key)
+        }
+        edit.submenu = sub
+        NSApp.mainMenu = menu
+    }
+    @objc func settingsShortcut() {
+        guard window.attachedSheet == nil else { return }
+        model.showPreferences()
+    }
+    @objc func sleeping() {
+        wakeTask?.cancel()
+        model.clearChecks()
+        motionID += 1
+        stopLink?()
+        stopLink = nil
+        frameLink = nil
+        window.ignoresMouseEvents = false
+        if window.attachedSheet == nil && !model.busy {
+            wantsPanel = false
+            closing = false
+            item?.button?.highlight(false)
+            window.orderOut(nil)
+        } else {
+            closing = false
+            finishMotion()
+        }
+    }
+    @objc func woke() {
+        wakeTask?.cancel()
+        model.clearChecks()
+        stage.renewGlass()
+        let task = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.reposition()
+            self.stage.renewGlass()
+            guard self.model.wake else { return }
+            if !self.model.busy && self.window.attachedSheet == nil && !self.model.editing { self.model.page = nil; self.model.preferences = false }
+            self.show()
+        }
+        wakeTask = task
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.85,execute:task)
+    }
+    func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {
+        // A menu-bar click already owns this interaction. Do not let AppKit replay it.
+        if !wantsPanel && !closing && !pointerOnItem && CACurrentMediaTime()-lastPress > 0.5 { show() }
+        return false
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool { false }
+    func snapshot(_ index:Int) {
+        let pages: [Service?] = [nil,.vpn,.tg,.zap,nil,nil,nil]
+        guard index < pages.count else {
+            guard CommandLine.arguments.contains("--test-wake"), model.wake else { NSApp.terminate(nil); return }
+            window.orderOut(nil)
+            precondition(!window.isVisible && model.preferences)
+            NSWorkspace.shared.notificationCenter.post(name:NSWorkspace.didWakeNotification,object:NSWorkspace.shared)
+            DispatchQueue.main.asyncAfter(deadline:.now()+2.2) {
+                precondition(self.window.isVisible && self.model.page == nil && !self.model.preferences)
+                print("Wake simulation passed")
+                NSApp.terminate(nil)
+            }
+            return
+        }
+        model.page = pages[index]
+        model.preferences = index >= 4
+        model.settingsTab = max(0,index-4)
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
+            let view = self.window.contentView!
+            view.layoutSubtreeIfNeeded()
+            if let rep = view.bitmapImageRepForCachingDisplay(in:view.bounds) {
+                view.cacheDisplay(in:view.bounds,to:rep)
+                let url = URL(fileURLWithPath:CommandLine.arguments.last!).appendingPathComponent("panel\(index).png")
+                try? rep.representation(using:.png,properties:[:])?.write(to:url)
+            }
+            self.snapshot(index+1)
+        }
+    }
+}
+
+func test() throws {
+    precondition(FlowLanguage.resolve(.system,preferred:["ru-RU"]) == .ru)
+    precondition(FlowLanguage.resolve(.system,preferred:["fr-FR"]) == .en)
+    precondition(FlowLanguage.resolve(.ru,preferred:["en"]) == .ru)
+    precondition(FlowLanguage.resolve(.en,preferred:["ru"]) == .en)
+    precondition(Preferences.interval(nil) == 5 && Preferences.interval(-1) == 5 && Preferences.interval(0) == 0)
+    precondition(readings([]).isEmpty)
+    for s in Service.allCases {
+        let missing = withAvailability(s,Reading(.down,"",""),installed:false)
+        precondition(missing.observation == .notInstalled && !helpFor(s,missing).steps.isEmpty)
+        let available = Reading(.up,"OK","OK")
+        precondition(withAvailability(s,available,installed:false) == available)
+    }
+    precondition(!Service.tg.matches(URL(fileURLWithPath:"/System/Applications/Calculator.app")))
+    let first = placePanel(button:NSRect(x:30,y:860,width:24,height:24),screen:NSRect(x:0,y:30,width:1440,height:830),size:panelSize)
+    precondition(first.x == 8 && first.y == 442)
+    for motion in LensMotion.allCases {
+        let path = (0...240).map { motion.progress(at:motion.duration*Double($0)/240) }
+        precondition(path.first == (motion == .opening ? 0:1) && path.last == (motion == .opening ? 1:0))
+        precondition(zip(path,path.dropFirst()).allSatisfy { motion == .opening ? $0 < $1 : $0 > $1 })
+        let other = motion == .opening ? LensMotion.closing : .opening
+        for p in path {
+            precondition(abs(other.progress(at:other.time(for:p))-p) < 0.00001)
+        }
+    }
+    let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at:dir,withIntermediateDirectories:true)
+    defer { try? fm.removeItem(at:dir) }
+    let f = dir.appendingPathComponent("settings.json")
+    let sample = Data(#"{"port":1443,"host":"127.0.0.1","dc_ip":["4:149.154.167.220"],"pool_size":4,"cfproxy":true,"h2":true,"secret":"1234567890abcdef1234567890abcdef","preserved":"ok"}"#.utf8)
+    try sample.write(to:f)
+    let old = try ProxyDraft.load(sample)
+    var next = old
+    next.port = "2099"; next.domains = "example.com"; next.worker = true
+    try next.save(previous:old,at:f)
+    let changed = try ProxyDraft.load(Data(contentsOf:f))
+    let link = try ProxyDraft.link(Data(contentsOf:f))
+    precondition(link.scheme == "tg" && link.absoluteString.contains("port=2099") && link.absoluteString.contains("secret=dd1234"))
+    precondition(changed == next && readLineAt(f).contains("preserved"))
+    do { try old.save(previous:old,at:f); fatalError("stale write") } catch {}
+    var bad = next; bad.port = "98765"
+    do { try bad.save(previous:next,at:f); fatalError("bad port") } catch {}
+    let table = parseStrategies("general\tgeneral\ninvalid\n../bad\tbad\n")
+    precondition(table.count == 1)
+    for name in ["selected-strategy","ipset-mode"] { try Data().write(to:dir.appendingPathComponent(name)) }
+    let settings = ZapSettings(strategy:"general",mode:"any")
+    try settings.save(directory:dir,available:table)
+    precondition(readLineAt(dir.appendingPathComponent("ipset-mode")) == "any")
+    precondition(zapReading("state = spawn scheduled\nlast exit code = 1\nstate = active",false).state == .error)
+    let pause = "state = spawn scheduled\nlast exit code = 1\nstate = active"
+    precondition(vpnRoute("  interface: utun6\n"))
+    precondition(!vpnRoute("  interface: utun50\n"))
+    precondition(!vpnRoute("  interface: en0\n"))
+    precondition(zapReading(pause,false,vpnActive:true).state == .paused)
+    precondition(zapReading(pause,false,vpnActive:false).state == .error)
+    precondition(zapReading("",false,vpnActive:true).state == .down)
+    precondition(zapReading("last exit code = 2",false,vpnActive:true).state == .error)
+    precondition(zapReading("state = running",true,vpnActive:true).state == .up)
+    precondition(zapReading("state = running",true).state == .up)
+    precondition(zapReading("state = running",false).state != .up)
+    precondition(vpnIDs("VPN (other) A0000000-0000-0000-0000-000000000000").isEmpty)
+    for s in Service.allCases {
+        for state in [Health.up,.down,.wait,.unknown,.paused,.error] {
+            let h = helpFor(s,Reading(state,"Тест","Проверка","localhost"))
+            precondition(!h.steps.isEmpty && !h.explanation.isEmpty)
+        }
+    }
+    let paused = helpFor(.zap,zapReading(pause,false,vpnActive:true))
+    precondition(paused.steps[0].contains(L("ничего делать не нужно","No action needed")))
+    var tg = Reading(.wait,"Нет порта","Порт закрыт.")
+    tg.observation = .portTaken(2345)
+    precondition(helpFor(.tg,tg).fact.contains("2345"))
+    var vpn = Reading(.unknown,"Нет профиля","Проверка")
+    vpn.observation = .noProfile
+    precondition(helpFor(.vpn,vpn).fact.contains(L("профиль","profile")))
+    let connected = Reading(.up,"Слушает порт","Локальный прокси","127.0.0.1:1443")
+    var pathTG = TGPath(port:1443,clients:2,peers:10,telegramOpen:true,fallback:0,resets:0,pool:4)
+    precondition(pathTG.report(connected).verdict == .passed)
+    pathTG.clients = 0
+    precondition(pathTG.report(connected).verdict == .failed)
+    pathTG.telegramOpen = false
+    precondition(pathTG.report(connected).verdict == .inactive)
+    pathTG.clients = 1
+    pathTG.peers = 0
+    precondition(pathTG.report(connected).verdict == .failed)
+    pathTG.peers = 1
+    pathTG.resets = 3
+    precondition(pathTG.report(connected).rows.last?.pass == false)
+    let format = DateFormatter()
+    format.locale = Locale(identifier:"en_US_POSIX")
+    format.dateFormat = "yyyy-MM-dd HH:mm:ss"
+    let date = format.date(from:"2026-12-19 23:22:00")!
+    let logs = "2026-12-19 23:21:59 WS unavailable fallback\n2026-12-19 23:19:00 reset\n2026-12-19 23:20:25 timed out"
+    precondition(TGPath.recentLog(logs,now:date) == (1,1))
+    precondition(checkZap(zapReading(pause,false,vpnActive:true)).verdict == .inactive)
+    precondition(WebProbe.apple.interpret(0,"200 0.035").0.detail == L("HTTP 200 · 35 мс","HTTP 200 · 35 ms"))
+    precondition(WebProbe.youtube.interpret(0,"204 0.5").0.pass == true)
+    for code:Int32 in [6,7,28,35,45,60,56,0] {
+        let (row,fix) = WebProbe.discord.interpret(code,"403 0.2")
+        precondition(row.pass == false && fix?.isEmpty == false)
+    }
+
+    print("OK")
+}
+if CommandLine.arguments.contains("--check") { try test() }
+else {
+    let app = NSApplication.shared
+    let delegate = Delegate()
+    app.delegate = delegate
+    app.setActivationPolicy(.accessory)
+    app.run()
+}

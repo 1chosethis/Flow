@@ -1,0 +1,28 @@
+#!/bin/zsh
+set -eu
+# Usage: zsh build.sh [output-directory]
+destination="${1:-$PWD/build}"
+mkdir -p "$destination"
+destination="$(cd "$destination" && pwd -P)"
+cd "$(dirname "$0")"
+out="$destination/Flow.app"
+mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources" .build/cache
+cp Info.plist "$out/Contents/"
+cp Flow.icns "$out/Contents/Resources/"
+minimum=$(/usr/bin/plutil -extract LSMinimumSystemVersion raw -o - Info.plist)
+sources=(Services.swift StatusHelp.swift Diagnostics.swift Panel.swift Tray.swift Controls.swift Proxy.swift Settings.swift main.swift)
+for cpu in arm64 x86_64; do
+  echo "Flow • $cpu • macOS $minimum+"
+  xcrun swiftc -O -whole-module-optimization -swift-version 5 \
+    -module-cache-path "$PWD/.build/cache" -target "$cpu-apple-macos$minimum" \
+    "${sources[@]}" -o ".build/Flow-$cpu"
+done
+binary="$out/Contents/MacOS/Flow"
+xcrun lipo -create .build/Flow-arm64 .build/Flow-x86_64 -output "$binary"
+architectures="$(xcrun lipo -archs "$binary")"
+for cpu in arm64 x86_64; do
+  [[ " $architectures " == *" $cpu "* ]] || { echo "Missing $cpu" >&2; exit 1; }
+done
+codesign --force --sign - --identifier local.flow.networkpanel "$out"
+codesign --verify --strict "$out"
+echo "$out"
