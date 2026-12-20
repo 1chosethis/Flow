@@ -19,9 +19,9 @@ The conversation stays in memory for up to eight exchanges. Clear it with the tr
 
 ## Getting started
 
-**Flow 0.7.1 is the first stable release.** It targets macOS 13 or later on Apple Silicon and Intel. Tested on Apple Silicon running macOS 27.2.1. The build checks that every bundled Mach-O file includes arm64 and x86_64. Testing on physical Intel hardware and macOS 13 is pending.
+**Flow 0.7.2** targets macOS 13 or later on Apple Silicon and Intel. Tested on Apple Silicon running macOS 27.2.1. The build checks that every bundled Mach-O file includes arm64 and x86_64. Testing on physical Intel hardware and macOS 13 is pending.
 
-1. [Download the universal ZIP](https://github.com/1chosethis/Flow/releases/download/v0.7.1/Flow-0.7.1-macOS-universal.zip), extract it into Applications and open Flow. To build locally, run `zsh build.sh` and then `build/Flow.app/Contents/MacOS/Flow --check` with Swift 6.2+ and the macOS 26+ SDK.
+1. [Download the universal ZIP](https://github.com/1chosethis/Flow/releases/download/v0.7.2/Flow-0.7.2-macOS-universal.zip), extract it into Applications and open Flow. To build locally, run `zsh build.sh` and then `build/Flow.app/Contents/MacOS/Flow --check` with Swift 6.2+ and the macOS 26+ SDK.
 2. Click **Install** next to a missing client. Flow installs [TG WS Proxy](https://github.com/Flowseal/tg-ws-proxy) and [ZapretMac](https://github.com/Flowseal/zapret-mac-discord-youtube) from official releases and opens the [Mac App Store](https://apps.apple.com/app/id6504287215?platform=mac) for Happ. Open each client once to complete setup. ZapretMac 1.1.2 requires macOS 14+. Bring your own subscription for Happ.
 3. Open Flow from the menu bar. Click the blue logo or press `⌘,` in the panel. Use **Apps** to hide unused clients or choose an installed application. Choose **Startup → Flow language** for English, Russian or Match macOS. Other system languages default to English.
 4. Click **Check** to test visible services. Click a red result for details, recovery steps and a retry button.
@@ -30,7 +30,7 @@ The conversation stays in memory for up to eight exchanges. Clear it with the tr
 
 ### If macOS blocks Flow
 
-Use these steps only if **Apple can’t verify Flow** or macOS can’t identify the developer. This build has an ad hoc signature and lacks Developer ID signing and Apple notarization. Proceed only if you trust the [download source](https://github.com/1chosethis/Flow/releases) and have verified the ZIP. To check the file in Downloads, run `shasum -a 256 ~/Downloads/Flow-0.7.1-macOS-universal.zip` in Terminal. Compare the result with [SHA256SUMS.txt](https://github.com/1chosethis/Flow/releases/download/v0.7.1/SHA256SUMS.txt). Stop if the hashes differ.
+Use these steps only if **Apple can’t verify Flow** or macOS can’t identify the developer. This build has an ad hoc signature and lacks Developer ID signing and Apple notarization. Proceed only if you trust the [download source](https://github.com/1chosethis/Flow/releases) and have verified the ZIP. To check the file in Downloads, run `shasum -a 256 ~/Downloads/Flow-0.7.2-macOS-universal.zip` in Terminal. Compare the result with [SHA256SUMS.txt](https://github.com/1chosethis/Flow/releases/download/v0.7.2/SHA256SUMS.txt). Stop if the hashes differ.
 
 1. Unzip the download, move **Flow.app** to **Applications** and double-click it. Click **Done** in the alert.
 2. Open **Apple menu → System Settings → Privacy & Security** and scroll down to **Security**.
@@ -42,6 +42,8 @@ Use these steps only if **Apple can’t verify Flow** or macOS can’t identify 
 > **If macOS says Flow is damaged or will harm your Mac, don’t open it.** [Compare Apple’s warnings](https://support.apple.com/en-us/102445). Keep macOS protections enabled.
 
 ## What gets checked
+
+Click a failed check to see what happened and how to fix it. For example, after recent Telegram connection errors, try opening a new photo. If it loads, wait two minutes and click **Retry**. If it hangs, click **Restart proxy** in the help panel, wait for Telegram to reconnect and try the photo again. **All results** shows technical details.
 
 - **Happ** checks the system VPN profile and makes an HTTPS request to Apple through its active tunnel. Manage subscriptions and servers in Happ.
 - **TG WS Proxy** checks the port, local Telegram connections, outbound TCP sessions and recent log errors. No messages are sent. Keep MTProto links private.

@@ -8,14 +8,19 @@ struct Evidence: Identifiable {
     var id:String { name }
     init(_ label:String,_ value:String,_ flag:Bool? = true) { name = label; detail = value; pass = flag }
 }
+enum Recovery {
+    case restartProxy, startProxy, connectTelegram, openHapp, openProxy, openZap, proxyPanel, zapPanel, lists
+}
 struct Report {
     var verdict:Verdict
     var title:String
     var rows:[Evidence]
     var remedy:[String]
+    var recovery:Recovery?
     var date = Date()
     var reading:Reading
-    init(_ reading:Reading,_ verdict:Verdict,_ title:String,_ rows:[Evidence],_ remedy:[String] = []) {
+    init(_ reading:Reading,_ verdict:Verdict,_ title:String,_ rows:[Evidence],_ remedy:[String] = [], recovery:Recovery? = nil) {
+        self.recovery = recovery
         self.reading = reading; self.verdict = verdict; self.title = title; self.rows = rows; self.remedy = remedy
     }
     var label:String {
@@ -27,41 +32,42 @@ struct WebProbe {
     let label:String
     let url:String
     let status:Int
-    func interpret(_ code:Int32,_ answer:String) -> (Evidence,String?) {
+    typealias Result = (row:Evidence, advice:String?, connectionFailure:Bool)
+    func interpret(_ code:Int32,_ answer:String) -> Result {
         let fields = answer.split(separator:" ")
         let http = Int(fields.first ?? "") ?? 0
         let ms = Int(((Double(fields.last ?? "") ?? 0)*1000).rounded())
-        if code == 0 && http == status { return (Evidence(label,L("HTTP \(http) · \(ms) мс", "HTTP \(http) · \(ms) ms")),nil) }
+        if code == 0 && http == status { return (Evidence(label,L("HTTP \(http) · \(ms) мс", "HTTP \(http) · \(ms) ms")),nil,false) }
         let reason:String, fix:String
         switch code {
         case 6:
             reason = L("DNS не нашёл адрес", "DNS lookup failed")
-            fix = L("Проверь DNS в настройках текущей сети. Если имя не разрешается только с VPN, проверь DNS в Happ.", "Check DNS settings for the current network. If lookup fails only with the VPN connected, check DNS in Happ.")
+            fix = L("Mac не нашёл адрес сайта. Открой в Safari другой сайт. Если он тоже не загрузится, подключись к другой сети Wi-Fi.", "Your Mac couldn’t find the website. Try another site in Safari. If that fails too, switch Wi-Fi networks.")
         case 7:
             reason = L("Нет связи с портом 443", "Port 443 unreachable")
-            fix = L("Открой \(label) в браузере в той же сети. Если другие сайты доступны, проверь маршрутизацию для этого домена.", "Open \(label) in a browser on this network. If other sites work, check the routing rules for this domain.")
+            fix = L("Не удалось подключиться к \(label). Открой сайт в Safari. Если он загрузился, повтори проверку через минуту.", "Flow couldn’t connect to \(label). Open the site in Safari. If it loads, check again in a minute.")
         case 28:
             reason = L("Нет ответа за 5 с", "No response in 5 s")
-            fix = L("Сравни с другой сетью. Если сбой только на Wi-Fi, проверь вход на страницу доступа этой сети.", "Try a different network. If the problem only affects Wi-Fi, check whether it requires a sign-in.")
+            fix = L("Сайт не ответил за 5 секунд. Открой его в Safari. Если появится страница входа в Wi-Fi, сначала войди в сеть.", "Try a different network. If the problem only affects Wi-Fi, check whether it requires a sign-in.")
         case 35,51,60:
             reason = code == 60 ? L("Сертификат отклонён", "Certificate rejected") : L("Сбой TLS", "TLS failed")
-            fix = L("Проверь дату и время Mac и вход в сеть Wi-Fi. Не отключай проверку сертификатов.", "Check your Mac’s date and time and sign in to Wi-Fi. Keep certificate verification enabled.")
+            fix = L("Mac не смог установить безопасное соединение. В Системных настройках → Основные → Дата и время проверь часы. Не обходи предупреждения браузера.", "Check System Settings → General → Date & Time. Don’t bypass browser security warnings.")
         case 45:
             reason = L("Туннель недоступен", "Tunnel unavailable")
-            fix = L("Подключись заново в Happ и повтори тест. Система не смогла отправить запрос через выбранный интерфейс.", "Reconnect in Happ and retry. macOS couldn’t send a request through the selected interface.")
+            fix = L("Mac не смог отправить запрос через VPN. Подключись заново в Happ и повтори проверку.", "Your Mac couldn’t use the VPN. Reconnect in Happ and check again.")
         case 56,52:
             reason = L("Соединение закрыто", "Connection closed")
-            fix = L("Сервер или сеть оборвали запрос. Сравни с другой сетью и повтори проверку.", "The server or network interrupted the request. Try another network and repeat the test.")
+            fix = L("Связь прервалась до ответа сайта. Попробуй другую сеть Wi-Fi и повтори проверку.", "The server or network interrupted the request. Try another network and repeat the test.")
         default:
             reason = http > 0 ? "HTTP \(http)" : L("Сетевая ошибка \(code)", "Network error \(code)")
-            if http == 429 { fix = L("Сервер ограничил частоту запросов. Подожди несколько минут.", "The server is rate limiting requests. Wait a few minutes.") }
+            if http == 429 { fix = L("Сайт получил слишком много запросов. Подожди несколько минут и повтори проверку.", "The website received too many requests. Wait a few minutes and try again.") }
             else if (500...599).contains(http) { fix = L("Сервер вернул ошибку. Повтори позже, менять настройки сейчас не нужно.", "The server returned an error. Try again later before changing any settings.") }
-            else if http == 403 { fix = L("Сервер отклонил запрос. Проверь доступ в браузере. Это само по себе не доказывает сбой приложения.", "The server rejected the request. Check access in a browser before changing the app settings.") }
-            else { fix = L("Ожидался HTTP \(status). Открой \(label) в браузере и проверь, нет ли страницы авторизации Wi-Fi.", "Expected HTTP \(status). Open \(label) in a browser and check for a Wi-Fi sign-in page.") }
+            else if http == 403 { fix = L("Сайт не разрешил автоматическую проверку. Открой его в Safari. Если он работает, менять настройки не нужно.", "The server rejected the request. Check access in a browser before changing the app settings.") }
+            else { fix = L("Сайт не дал ожидаемого ответа. Открой \(label) в Safari. Если появится страница входа в Wi-Fi, войди в сеть.", "The response was unexpected. Open \(label) in Safari and check for a Wi-Fi sign-in page.") }
         }
-        return (Evidence(label,reason,false),fix)
+        return (Evidence(label,reason,false),fix,[6,7,28,45,52,56].contains(code))
     }
-    func run(interface:String? = nil) -> (Evidence,String?) {
+    func run(interface:String? = nil) -> Result {
         var args = ["-q","--silent","--ipv4","--noproxy","*","--max-time","5","--output","/dev/null","--write-out","%{http_code} %{time_total}"]
         if let interface { args += ["--interface","if!"+interface] }
         args.append(url)
@@ -76,18 +82,29 @@ struct WebProbe {
 func checkHapp(_ r:Reading) -> Report {
     guard r.state == .up else {
         let guide = helpFor(.vpn,r)
-        return Report(r,r.state == .down ? .inactive : .failed,guide.fact,[Evidence(L("Профиль Happ", "Happ profile"),r.label,r.state == .down ? nil:false)],guide.steps)
+        return Report(r,r.state == .down ? .inactive : .failed,guide.fact,[Evidence(L("Профиль Happ", "Happ profile"),r.label,r.state == .down ? nil:false)],guide.steps,recovery:.openHapp)
     }
     let source = command("/usr/sbin/scutil",["--nc","status",r.identifier]).1
     let interfaces = source.split(separator:"\n").filter{$0.contains("InterfaceName")}.compactMap{$0.split(separator:" ").last.map(String.init)}
     guard let device = interfaces.first(where:{$0.range(of:"^utun[0-9]+$",options:.regularExpression) != nil}),
           command("/sbin/ifconfig",[device]).1.contains("UP") else {
-        return Report(r,.failed,L("Профиль подключён, туннель не подтверждён", "Profile connected, tunnel unconfirmed"),[Evidence(L("Профиль", "Profile"),L("Подключён", "Connected")),Evidence(L("Интерфейс", "Interface"),L("Нет активного utun", "No active utun"),false)],[L("Открой Happ и переподключи текущий сервер.", "Open Happ and reconnect to the current server."),L("Если интерфейс не появился, проверь профиль Happ в Системных настройках → VPN.", "If the interface is still missing, check the Happ profile in System Settings → VPN.")])
+        return Report(r,.failed,L("Happ показывает подключение, но Flow пока не видит работающий VPN", "Happ shows a connection, but Flow can’t confirm the VPN is ready"),[Evidence(L("Профиль","Profile"),r.label),Evidence(L("Интерфейс","Interface"),L("Нет активного utun","No active utun"),false)],[
+            L("Нажми «Открыть Happ» и подключись к выбранному серверу ещё раз.", "Click Open Happ and reconnect to the selected server."),
+            L("Если через минуту ошибка осталась, выбери другой сервер в Happ и повтори проверку в Flow.", "If it still fails after a minute, choose another server in Happ and run the check again.")
+        ],recovery:.openHapp)
     }
-    let (answer,action) = WebProbe.apple.run(interface:device)
+    let (answer,action,connectionFailure) = WebProbe.apple.run(interface:device)
     let rows = [Evidence(L("Профиль Happ", "Happ profile"),L("Подключён", "Connected")),Evidence(L("Туннель", "Tunnel"),device),answer]
-    if let action { return Report(r,.failed,L("Контрольный запрос через \(device) не прошёл", "Test request through \(device) failed"),rows,[action,L("Если в Happ включена выборочная маршрутизация, проверь, идёт ли apple.com через VPN. Повтори тест с другим сервером.", "If you use split tunneling in Happ, check whether apple.com goes through the VPN. Retry with another server.")]) }
-    return Report(r,.passed,L("Туннель передал HTTPS-запрос", "HTTPS request passed through the tunnel"),rows,[L("Тест проверил доступ к Apple через \(device). Для проблем с отдельным сайтом проверь правила этого домена в Happ.", "Apple was reachable through \(device). If a specific site fails, check its domain rules in Happ.")])
+    if let action {
+        var steps = [action]
+        if connectionFailure {
+            steps.append(L("Если другие сайты тоже не открываются, нажми «Открыть Happ». Выбери другой сервер, подключись и повтори проверку.", "If other sites also fail, click Open Happ. Connect to a different server and check again."))
+        }
+        return Report(r,.failed,L("Не удалось проверить доступ к Apple через VPN", "Flow couldn’t verify access to Apple through the VPN"),rows,steps,recovery:connectionFailure ? .openHapp : nil)
+    }
+    return Report(r,.passed,L("Сайт Apple открылся через VPN", "The Apple website loaded through the VPN"),rows,[
+        L("Если нужный сайт всё ещё не открывается, выбери другой сервер в Happ и попробуй снова.", "If a particular website still won’t open, try another server in Happ.")
+    ])
 }
 
 struct TGPath {
@@ -97,7 +114,6 @@ struct TGPath {
     var telegramOpen:Bool
     var fallback:Int
     var resets:Int
-    var pool:Int
     static func recentLog(_ text:String,now:Date) -> (Int,Int) {
         let date = DateFormatter()
         date.locale = Locale(identifier:"en_US_POSIX")
@@ -112,7 +128,7 @@ struct TGPath {
         }
         return (fallback,resets)
     }
-    static func observe(port:Int,pool:Int) -> Self {
+    static func observe(port:Int) -> Self {
         let channels = command("/usr/sbin/lsof",["-nP","-a","-c","TgWsProxy","-iTCP","-sTCP:ESTABLISHED","-Fcn"]).1
         let pairs = channels.split(separator:"\n").filter{$0.hasPrefix("n")}.map{String($0.dropFirst()).components(separatedBy:"->")}.filter{$0.count == 2}
         let clients = Set(pairs.filter{$0[0].hasSuffix(":\(port)")}.map{$0[1]+"->"+$0[0]})
@@ -128,65 +144,99 @@ struct TGPath {
                 if let data = try? log.read(upToCount:49152) { stats = recentLog(String(decoding:data,as:UTF8.self),now:Date()) }
             }
         }
-        return Self(port:port,clients:linked,peers:peers,telegramOpen:open,fallback:stats.0,resets:stats.1,pool:pool)
+        return Self(port:port,clients:linked,peers:peers,telegramOpen:open,fallback:stats.0,resets:stats.1)
     }
     func report(_ r:Reading) -> Report {
         var rows = [Evidence(L("Порт", "Port"),r.identifier),Evidence(L("Telegram → прокси", "Telegram → proxy"),clients > 0 ? L("\(clients) соедин.", "\(clients) active") : telegramOpen ? L("Нет соединения", "No connection"):L("Клиент закрыт", "Client closed"),clients > 0 ? true : telegramOpen ? false:nil), Evidence(L("Внешние TCP-связи", "External TCP sessions"),"\(peers)",peers > 0 ? true : clients > 0 ? false:nil)]
         if fallback+resets > 0 { rows.append(Evidence(L("За 2 мин", "Last 2 min"),L("Резерв \(fallback) · сбои \(resets)", "Fallbacks \(fallback) · errors \(resets)"),resets >= 3 || fallback >= 3 ? false:nil)) }
         if clients == 0 && telegramOpen {
-            return Report(r,.failed,L("Telegram не подключён к этому порту", "Telegram isn’t connected to this port"),rows,[L("В Flow открой TG WS Proxy → «Открыть в Telegram». Подтверди подключение к \(r.identifier) в Telegram.", "Choose TG WS Proxy → Open in Telegram in Flow. Confirm the connection to \(r.identifier) in Telegram."),L("Если выбран другой прокси, переключись на локальный. Открой чат и повтори тест.", "If another proxy is selected, switch to the local one. Open a chat and retry.")])
+            return Report(r,.failed,L("Telegram открыт, но не использует TG WS Proxy", "Telegram is open but isn’t using TG WS Proxy"),rows,[
+                L("Нажми «Открыть в Telegram». В появившемся окне Telegram подтверди подключение.", "Click Open in Telegram, then confirm the connection in Telegram."),
+                L("Открой любой чат. Вернись в Flow и запусти проверку ещё раз.", "Open any chat, then return to Flow and check again.")
+            ],recovery:.connectTelegram)
         }
         if clients == 0 {
-            return Report(r,.inactive,L("Порт открыт, но Telegram не запущен", "Port open, Telegram closed"),rows,[L("Открой Telegram, загрузи чат и повтори тест. Без клиента нельзя подтвердить связь через прокси.", "Open Telegram, load a chat and retry. The client must be running to verify the proxy connection.")])
+            return Report(r,.inactive,L("Открой Telegram, чтобы проверить связь", "Open Telegram to check the connection"),rows,[
+                L("Пока Telegram закрыт, проверить его подключение нельзя. Открой чат и повтори проверку.", "Flow needs Telegram to be running. Open a chat and check again.")
+            ])
         }
         if peers == 0 {
-            return Report(r,.failed,L("Telegram подключился, но у прокси нет выхода", "Telegram connected, no outgoing proxy sessions"),rows,[L("Открой чат и повтори тест. Если внешних соединений всё ещё 0, в TG WS Proxy открой логи и найди последнюю ошибку подключения.", "Open a chat and retry. If the external connection count stays at zero, open the TG WS Proxy logs and check the latest connection error."), pool == 0 ? L("Пул WebSocket отключён. Для прямого маршрута верни 4 в «Ресурсы» и перезапусти прокси.", "The WebSocket pool is off. To use the direct route, set it to 4 in Resources and restart the proxy.") : L("В «Оригинальных настройках» проверь доступность датацентров и Cloudflare, затем перезапусти прокси.", "Test data centers and Cloudflare in Original settings, then restart the proxy.")])
+            return Report(r,.failed,L("Telegram подключился к прокси, но чаты могут не загружаться", "Telegram reached the proxy, but chats may not load"),rows,[
+                L("Открой новый чат с фото. Если фото загрузилось, повтори проверку.", "Open a different chat with a photo. If it loads, check again."),
+                L("Если фото не открывается, попробуй открыть сайт в Safari. Если сайт тоже не работает, подключись к другой сети Wi-Fi.", "If the photo won’t load, try a website in Safari. If that fails too, try another Wi-Fi network."),
+                L("Если сайты работают, нажми «Перезапустить прокси» и снова открой фото.", "If websites work, click Restart proxy and try the photo again.")
+            ],recovery:.restartProxy)
         }
         if resets >= 3 || fallback >= 3 {
-            return Report(r,.failed,L("Прокси подключён, но связь нестабильна", "Proxy connected, connection unstable"),rows,[L("В TG WS Proxy нажми «Открыть логи». Проверь строки WS pool и fallback за последние 2 минуты.", "Choose Open logs in TG WS Proxy. Check WS pool and fallback entries from the last two minutes."),L("Если чаты зависают, проверь датацентры в «Оригинальных настройках». Если всё загружается, повтори тест через 2 минуты.", "If chats freeze, test data centers in Original settings. If everything loads, retry in two minutes.")])
+            let title = resets >= 3
+                ? L("За 2 минуты было несколько сбоев связи с Telegram", "Telegram had several connection errors in the last 2 minutes")
+                : L("За 2 минуты прокси несколько раз пробовал запасное подключение", "The proxy tried a backup connection several times in the last 2 minutes")
+            return Report(r,.failed,title,rows,[
+                L("Открой новое фото в Telegram. Если оно загрузилось, ничего не меняй. Повтори проверку через 2 минуты.", "Open a new photo in Telegram. If it loads, leave your settings as they are and check again in 2 minutes."),
+                L("Если фото не загружается, нажми «Перезапустить прокси». После короткой паузы открой фото снова.", "If the photo is stuck, click Restart proxy. Telegram will briefly disconnect. Try the photo again."),
+                L("Не помогло? Попробуй другую сеть Wi-Fi, например раздай интернет с телефона.", "Still stuck? Connect your Mac to another Wi-Fi network and try again.")
+            ],recovery:.restartProxy)
         }
-        return Report(r,.passed,L("Telegram использует локальный прокси", "Telegram is using the local proxy"),rows,[L("Telegram подключён к этому прокси. У прокси есть внешние соединения. Тест не отправляет сообщения и не проверяет их доставку.", "Telegram is connected to this proxy and the proxy has outbound connections. No messages were sent or checked for delivery.")])
+        return Report(r,.passed,L("Telegram подключён через TG WS Proxy", "Telegram is connected through TG WS Proxy"),rows,[
+            L("Чтобы проверить доставку, отправь сообщение в «Избранное». Сам Flow сообщения не отправляет.", "To test delivery, send a message to Saved Messages. Flow doesn’t send messages.")
+        ])
     }
 }
 func checkTG(_ r:Reading) -> Report {
     if case .portTaken(let port) = r.observation {
         let names = command("/usr/sbin/lsof",["-nP","-iTCP:\(port)","-sTCP:LISTEN","-Fc"]).1.split(separator:"\n").filter{$0.hasPrefix("c")}.map{String($0.dropFirst())}.filter{$0 != "TgWsProxy"}
-        return Report(r,.failed,L("Порт \(port) занят", "Port \(port) is busy"),[Evidence(L("Слушатель", "Listener"),names.first ?? L("Другой процесс", "Another process"),false)],[L("Проверь, нет ли второй копии прокси. Либо выбери свободный порт в «Настройки → MTProto».", "Check for a second proxy instance or choose a free port in Settings → MTProto."),L("Сохрани изменения и нажми «Открыть в Telegram», чтобы обновить порт там.", "Save the changes and choose Open in Telegram to update its port.")])
+        let h = helpFor(.tg,r)
+        return Report(r,.failed,h.fact,[Evidence(L("Программа","App"),names.first ?? L("Другая программа","Another app"),false)],h.steps,recovery:.proxyPanel)
     }
     guard let data = try? Data(contentsOf:tgPrefs), let draft = try? ProxyDraft.load(data), let port = Int(draft.port), (1...65535).contains(port) else {
-        return Report(r,.failed,L("Параметры прокси не читаются", "Can’t read proxy settings"),[Evidence("config.json",L("Нет адреса или порта", "Missing address or port"),false)],[L("Открой TG WS Proxy → Оригинальные настройки, укажи IP и порт и сохрани изменения.", "Choose TG WS Proxy → Original settings, enter the IP address and port, then save.")])
+        var missing = r
+        missing.observation = .configMissing
+        let h = helpFor(.tg,missing)
+        return Report(r,.failed,h.fact,[Evidence("config.json",L("Не удалось прочитать настройки","Couldn’t read settings"),false)],h.steps,recovery:.openProxy)
     }
     guard r.state == .up else {
-        return Report(r,.failed,L("Прокси не слушает порт \(port)", "Proxy isn’t listening on port \(port)"),[Evidence("TG WS Proxy",r.label,false),Evidence(L("Ожидаемый адрес", "Expected address"),"\(draft.host):\(port)",nil)],[L("В разделе TG WS Proxy нажми «\(r.state == .down ? L("Запустить прокси", "Start proxy"):L("Перезапустить прокси", "Restart proxy"))».", "Choose “\(r.state == .down ? L("Запустить прокси", "Start proxy"):L("Перезапустить прокси", "Restart proxy"))” in TG WS Proxy."),L("Если порт не появится, открой логи. При ошибке привязки адреса для локальной работы укажи 127.0.0.1.", "If the port is still missing, open the logs. For a local address binding error, try 127.0.0.1.")])
+        let h = helpFor(.tg,r)
+        return Report(r,.failed,h.fact,[Evidence("TG WS Proxy",r.label,false),Evidence(L("Ожидаемый адрес", "Expected address"),"\(draft.host):\(port)",nil)],h.steps,recovery:r.state == .down ? .startProxy : .restartProxy)
     }
     guard r.identifier.hasSuffix(":\(port)") else {
-        return Report(r,.failed,L("Порт в файле и у процесса различается", "Configured port differs from the active port"),[Evidence(L("В настройках", "Configured"),String(port),nil),Evidence(L("У процесса", "Active"),r.identifier,false)],[L("Перезапусти TG WS Proxy для применения порта \(port). Затем открой ссылку в Telegram из Flow.", "Restart TG WS Proxy to apply port \(port). Then open the Telegram link from Flow.")])
+        return Report(r,.failed,L("Настройки прокси в Flow и в приложении различаются", "The proxy is still using different settings"),[Evidence(L("В настройках", "Configured"),String(port),nil),Evidence(L("Сейчас", "Active"),r.identifier,false)],[
+            L("Нажми «Перезапустить прокси», чтобы применить сохранённые настройки.", "Click Restart proxy to apply the saved settings."),
+            L("В Flow открой TG WS Proxy → «Открыть в Telegram». Подтверди подключение и открой чат.", "In Flow, choose TG WS Proxy → Open in Telegram. Confirm the connection and open a chat.")
+        ],recovery:.restartProxy)
     }
-    return TGPath.observe(port:port,pool:Int(draft.pool) ?? 0).report(r)
+    return TGPath.observe(port:port).report(r)
 }
 
 // A nil result means local checks passed. Only a manual check may contact websites.
 func zapLocalFailure(_ r:Reading) -> Report? {
-    if r.state == .paused { return Report(r,.inactive,L("Пауза при активном VPN", "Paused while VPN is active"),[Evidence(L("Маршрут", "Route"),L("Через VPN", "Via VPN"),nil),Evidence("ZapretMac",L("На паузе", "Paused"),nil)],[L("Это штатно. Чтобы проверить именно ZapretMac, отключи VPN в его клиенте, дождись запуска службы и повтори проверку.", "This is expected. To test ZapretMac, disconnect the VPN in its client, wait for the service to start, then retry.")]) }
-    if r.observation == .missingService || r.observation == .noRoute {
+    if r.state == .paused || r.observation == .missingService || r.observation == .noRoute {
         let h = helpFor(.zap,r)
-        return Report(r,.failed,h.fact,[Evidence(r.observation == .missingService ? L("Служба", "Service"):L("Сеть", "Network"),r.observation == .missingService ? L("Нет файла запуска", "Missing launch file"):L("Нет маршрута", "No route"),false)],h.steps)
+        let paused = r.state == .paused
+        return Report(r,paused ? .inactive : .failed,h.fact,[Evidence("ZapretMac",r.label,paused ? nil:false)],h.steps,recovery:r.observation == .missingService ? .openZap:nil)
     }
     let cfg = ZapSettings()
     let name = strategies.first{$0[0] == cfg.strategy}?[1] ?? cfg.strategy
     if !strategies.isEmpty && !cfg.strategy.isEmpty && !strategies.contains(where:{$0[0] == cfg.strategy}) {
-        return Report(r,.failed,L("Сохранённой стратегии нет в установленной версии", "The saved strategy is unavailable in this version"),[Evidence(L("Стратегия", "Strategy"),cfg.strategy,false)],[L("В разделе ZapretMac выбери доступную стратегию и нажми «Сохранить».", "Choose an available strategy in ZapretMac and click Save."),L("Запусти службу заново и повтори проверку.", "Restart the service and retry.")])
+        return Report(r,.failed,L("В ZapretMac больше нет выбранного способа подключения", "The selected connection method is no longer available"),[Evidence(L("Стратегия","Strategy"),cfg.strategy,false)],[
+            L("Открой ZapretMac в Flow. В строке «Стратегия» выбери вариант, с которым сайты открывались раньше. Если не помнишь, начни с первого в списке.", "Open ZapretMac in Flow. Under Strategy, choose a previously working option or start with the first one."),
+            L("Нажми «Сохранить», затем «Запустить» или «Перезапустить». Попробуй открыть YouTube.", "Click Save, then Start or Restart. Try opening YouTube.")
+        ],recovery:.zapPanel)
     }
     if !cfg.mode.isEmpty && !["any","loaded","none"].contains(cfg.mode) {
-        return Report(r,.failed,L("Неизвестный режим IPSet", "Unknown IPSet mode"),[Evidence("IPSet",cfg.mode,false)],[L("В разделе ZapretMac выбери режим IPSet и сохрани выбор. Затем перезапусти службу.", "Select an IPSet mode in ZapretMac, save it and restart the service.")])
+        return Report(r,.failed,L("ZapretMac не распознал настройку выбора сайтов", "ZapretMac didn’t recognize the website selection setting"),[Evidence("IPSet",cfg.mode,false)],[
+            L("В Flow открой ZapretMac. Под «Стратегией» выбери «Из списка», чтобы использовать сохранённый список адресов.", "Open ZapretMac in Flow. Below Strategy, select From list to use your saved addresses."),
+            L("Нажми «Сохранить», затем «Запустить» или «Перезапустить» и проверь сайт ещё раз.", "Click Save, then Start or Restart and try the website again.")
+        ],recovery:.zapPanel)
     }
-    let required = zapLists
-    if let missing = required.first(where:{!fm.isReadableFile(atPath:zapPrefs.appendingPathComponent("lists/\($0).txt").path)}) {
-        return Report(r,.failed,L("Службе недоступен список", "The service can’t read a list"),[Evidence(L("Файл", "File"),missing+".txt",false)],[L("Нажми «Открыть списки» в ZapretMac. Восстанови \(missing).txt из своей копии или через оригинальное приложение.", "Choose Open lists in ZapretMac. Restore \(missing).txt from your backup or through the original app."),L("После восстановления запусти службу и повтори проверку.", "Start the service and retry after restoring the list.")])
+    if let missing = zapLists.first(where:{!fm.isReadableFile(atPath:zapPrefs.appendingPathComponent("lists/\($0).txt").path)}) {
+        var issue = r
+        issue.observation = .missingList(missing+".txt")
+        let h = helpFor(.zap,issue)
+        return Report(r,.failed,h.fact,[Evidence(L("Файл","File"),missing+".txt",false)],h.steps,recovery:.lists)
     }
     guard r.state == .up else {
         let h = helpFor(.zap,r)
-        return Report(r,.failed,h.fact,[Evidence(L("Служба", "Service"),r.label,false),Evidence(L("Стратегия", "Strategy"),name,nil)],h.steps)
+        return Report(r,.failed,h.fact,[Evidence(L("Служба","Service"),r.info,false),Evidence(L("Стратегия","Strategy"),name,nil)],h.steps,recovery:.zapPanel)
     }
     return nil
 }
@@ -194,16 +244,19 @@ func checkZap(_ r:Reading) -> Report {
     if let issue = zapLocalFailure(r) { return issue }
     let cfg = ZapSettings()
     let name = strategies.first{$0[0] == cfg.strategy}?[1] ?? cfg.strategy
-    let (a,whyA) = WebProbe.discord.run()
-    let (b,whyB) = WebProbe.youtube.run()
+    let (a,whyA,connectionA) = WebProbe.discord.run()
+    let (b,whyB,connectionB) = WebProbe.youtube.run()
     let rows = [Evidence(L("Интерфейс", "Interface"),"utun50"),Evidence(L("Стратегия", "Strategy"),name,nil),a,b]
-    if whyA == nil && whyB == nil { return Report(r,.passed,L("Оба сайта ответили по HTTPS", "Both HTTPS endpoints responded"),rows,[L("Проверены шлюз Discord и контрольный адрес YouTube. Голосовую связь и скорость видео эти запросы не измеряют.", "Tested the Discord gateway and a YouTube endpoint. Voice calls and video speed weren’t tested.")]) }
+    if whyA == nil && whyB == nil { return Report(r,.passed,L("Discord и YouTube ответили", "Discord and YouTube responded"),rows,[L("Для проверки звука зайди в голосовой канал Discord. Для проверки видео запусти ролик на YouTube.", "Join a Discord voice channel to test audio. Play a YouTube video to check playback.")]) }
     let down = [a,b].filter{$0.pass == false}.map{$0.name}.joined(separator:L(" и ", " and "))
     var fixes = [String]()
     for why in [whyA,whyB] { if let why, !fixes.contains(why) { fixes.append(why) } }
-    if a.pass != b.pass { fixes.append(L("Вторая проверка прошла. Проверь исключения для \(down) в списках ZapretMac. Если их нет, сравни стратегии через «Тест стратегий».", "The other test passed. Check the ZapretMac exclusion lists for \(down). If it isn’t listed, run Test strategies.")) }
-    else { fixes.append(L("Если другие сайты доступны, сравни текущую стратегию \(name) с результатами «Теста стратегий» в ZapretMac.", "If other sites work, compare the current strategy \(name) with the results of Test strategies in ZapretMac.")) }
-    return Report(r,.failed,L("Не прошла проверка \(down)", "\(down) check failed"),rows,fixes)
+    let suggestTest = (connectionA || whyA == nil) && (connectionB || whyB == nil)
+    if suggestTest {
+        fixes.append(L("Если другие сайты работают, но открыть \(down) всё ещё не получается, открой ZapretMac → «Тест стратегий». Связь может ненадолго прерваться.", "If other sites work but you still can’t open \(down), choose ZapretMac → Test strategies. This can interrupt the connection briefly."))
+        fixes.append(L("В «Отчёте о тесте» найди вариант, с которым сайт открылся. Выбери его в «Стратегии», нажми «Сохранить» и «Перезапустить».", "In Test report, find an option that reached the site. Select it under Strategy, click Save, then Restart."))
+    }
+    return Report(r,.failed,L("Flow не смог проверить доступ к \(down)", "Flow couldn’t verify access to \(down)"),rows,fixes,recovery:suggestTest ? .zapPanel : nil)
 }
 
 extension Model {

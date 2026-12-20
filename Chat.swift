@@ -143,7 +143,8 @@ struct ChatPane:View {
                                         }
                                         if turn.id == chat.turns.last?.id, let s = a.target {
                                             HStack {
-                                                Button(a.settings ? L("Приложения","Apps") : s.rawValue) {
+                                                Button(a.recovery?.title ?? (a.settings ? L("Приложения","Apps") : s.rawValue)) {
+                                                    if let action = a.recovery { action.perform(model); return }
                                                     model.chatting = false
                                                     if a.settings { model.showPreferences(tab:1) }
                                                     else { model.page = s }

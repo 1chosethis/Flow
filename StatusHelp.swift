@@ -33,13 +33,13 @@ func helpFor(_ service: Service, _ value: Reading) -> HelpText {
         case .multipleProfiles:
             return HelpText(L("В macOS найдено несколько профилей Happ.", "Multiple Happ profiles found."), L("Flow не может выбрать один профиль для отображения статуса.", "Flow can’t tell which profile to display."),
                             L("Выбери нужный сервер и подключись в самом Happ.", "Choose a server and connect in Happ."),
-                            L("Проверь список VPN в Системных настройках macOS.", "Check the VPN list in System Settings."))
+                            L("Открой Системные настройки → VPN. Если у Happ указано «Подключено», VPN включён, даже если Flow не смог выбрать профиль.", "Open System Settings → VPN. If Happ says Connected, your VPN is on even if Flow can’t pick a profile."))
         default: break
         }
         switch value.state {
         case .up:
-            return HelpText(L("macOS показывает активное подключение Happ.", "macOS shows an active Happ connection."), L("Чтобы проверить выход через туннель, запусти проверку HTTPS.", "Run the HTTPS check to test the tunnel."),
-                            L("Если сайт не открывается, проверь другой сайт и правила маршрутизации в Happ.", "If a site won’t load, try a second site and check routing rules in Happ."),
+            return HelpText(L("macOS показывает активное подключение Happ.", "macOS shows an active Happ connection."), L("Нажми «Проверить», чтобы узнать, открывается ли сайт Apple через VPN.", "Click Check to test whether the Apple website opens through your VPN."),
+                            L("Если сайт не открывается, попробуй открыть другой сайт в Safari.", "If a site won’t load, try a second site in Safari."),
                             L("Попробуй другой сервер подписки и повтори проверку.", "Try another subscription server and repeat the check."))
         case .down:
             return HelpText(L("VPN-профиль Happ отключён.", "The Happ VPN profile is disconnected."), L("Так бывает после ручного отключения или разрыва связи. По одному статусу причину определить нельзя.", "This can happen after a manual disconnect or a dropped connection. The status alone cannot distinguish them."),
@@ -57,67 +57,74 @@ func helpFor(_ service: Service, _ value: Reading) -> HelpText {
     case .tg:
         switch value.observation {
         case .portTaken(let port):
-            return HelpText(L("На порту \(port) уже есть другой процесс.", "Another process is using port \(port)."), L("TG WS Proxy не слушает этот порт. Два приложения могут пытаться использовать один адрес.", "TG WS Proxy isn’t listening here. Two apps may be trying to use the same address."),
-                            L("Проверь, не запущена ли вторая копия прокси. Закрой лишнюю копию, если она есть.", "Check for a second copy of the proxy and close the duplicate if needed."),
-                            L("При необходимости выбери свободный порт в Flow и укажи тот же порт в Telegram. Запусти прокси заново.", "Choose a free port in Flow and enter the same port in Telegram. Restart the proxy."))
+            return HelpText(L("Другая программа заняла адрес прокси (порт \(port))", "Another app is using the proxy address (port \(port))"),
+                L("Из-за этого TG WS Proxy не может принимать подключения.", "This prevents TG WS Proxy from accepting connections."),
+                L("Если открыты две копии TG WS Proxy, закрой лишнюю. Оставь другие программы открытыми.", "If two copies of TG WS Proxy are open, quit the extra copy. Leave unrelated apps running."),
+                L("Если ошибка осталась, открой TG WS Proxy → Настройки → MTProto. В поле «Порт» попробуй \(port == 1444 ? 1445 : 1444) и нажми «Сохранить».", "If it still fails, open TG WS Proxy → Settings → MTProto. Try \(port == 1444 ? 1445 : 1444) in Port and click Save."),
+                L("Запусти прокси и нажми «Открыть в Telegram». Подтверди подключение и открой чат.", "Start the proxy, click Open in Telegram, confirm and open a chat."))
         case .configMissing:
-            return HelpText(L("Flow не смог прочитать порт прокси.", "Flow couldn’t read the proxy port."), L("Настройки TG WS Proxy отсутствуют, недоступны или имеют другой формат.", "The TG WS Proxy settings are missing, inaccessible or in an unexpected format."),
-                            L("Открой TG WS Proxy и проверь порт в его настройках.", "Open TG WS Proxy and check the port in its settings."),
-                            L("Сохрани настройки и запусти прокси. Сверь порт с настройками Telegram.", "Save and start the proxy. Compare the port with Telegram’s proxy settings."))
+            return HelpText(L("Flow не удалось прочитать настройки TG WS Proxy", "Flow couldn’t read the TG WS Proxy settings"),
+                L("Так бывает до первого запуска приложения.", "This can happen before the first launch."),
+                L("Открой TG WS Proxy. Если появится окно первого запуска, заверши настройку.", "Open TG WS Proxy and complete any first-time setup."),
+                L("Вернись в Flow и повтори проверку. Если ошибка осталась, открой Настройки Flow → Версии и проверь обновления TG WS Proxy.", "Check again in Flow. If it still fails, go to Flow Settings → Updates and check for a TG WS Proxy update."))
         default: break
         }
         switch value.state {
         case .up:
-            return HelpText(L("TG WS Proxy принимает подключения на \(value.identifier).", "TG WS Proxy accepts connections on \(value.identifier)."), L("Нажми «Проверить», чтобы сверить соединения клиента и прокси.", "Click Check to compare client and proxy connections."),
-                            L("Если Telegram не загружается, проверь, включён ли прокси MTProto в настройках Telegram.", "If Telegram won’t load, make sure the MTProto proxy is enabled in Telegram."),
-                            L("Сверь адрес и порт с указанными выше. Если они совпадают, перезапусти TG WS Proxy.", "Compare the address and port with those above. If they match, restart TG WS Proxy."))
+            return HelpText(L("TG WS Proxy готов к подключению", "TG WS Proxy is ready"),
+                L("Пока неизвестно, использует ли его Telegram.", "Flow hasn’t checked if Telegram is using it yet."),
+                L("Открой чат в Telegram и нажми «Проверить» в Flow.", "Open a Telegram chat and click Check in Flow."))
         case .down:
-            return HelpText(value.info,L("TG WS Proxy может быть закрыт или ещё не запущен.", "TG WS Proxy may be closed or still starting."),
-                            L("Если прокси нужен, нажми «Запустить прокси» в разделе TG WS Proxy.", "If you need the proxy, choose Start proxy in TG WS Proxy."),
-                            L("Дождись статуса «Слушает порт» и сверь порт с настройками прокси в Telegram.", "Wait for Listening, then compare the port with Telegram’s proxy settings."))
+            return HelpText(L("TG WS Proxy выключен", "TG WS Proxy is off"),
+                L("Telegram не сможет подключиться через него.", "Telegram can’t use it right now."),
+                L("Нажми «Запустить прокси». Подожди несколько секунд.", "Click Start proxy and wait a few seconds."),
+                L("В Flow открой TG WS Proxy → «Открыть в Telegram». Подтверди подключение и открой чат.", "In Flow, choose TG WS Proxy → Open in Telegram. Confirm and open a chat."))
         default:
-            return HelpText(value.info,L("Прокси может ещё запускаться. Если статус не меняется, проверь настройки порта.", "The proxy may still be starting. If nothing changes, check the port settings."),
-                            L("Обнови статус через несколько секунд.", "Refresh in a few seconds."),
-                            L("Если порт так и не открылся, перезапусти TG WS Proxy и проверь его журнал через меню приложения.", "If the port stays closed, restart TG WS Proxy and open the logs from its menu."))
+            return HelpText(L("TG WS Proxy пока не готов к подключению", "TG WS Proxy isn’t ready yet"),
+                L("Приложение открыто, но Telegram пока не может к нему подключиться.", "The app is open but isn’t accepting connections yet."),
+                L("Подожди несколько секунд и повтори проверку.", "Wait a few seconds and check again."),
+                L("Если ошибка осталась, нажми «Перезапустить прокси». Затем открой Telegram и попробуй загрузить фото.", "If it still fails, click Restart proxy. Open Telegram and try loading a photo."))
         }
     case .zap:
         if value.state == .paused {
-            return HelpText(L("ZapretMac на паузе, пока активен VPN.", "ZapretMac is paused while the VPN is active."), L("VPN изменил сетевой маршрут. В такой ситуации ZapretMac может временно остановиться.", "The VPN changed the network route. ZapretMac may pause temporarily."),
-                            L("Если пользуешься VPN, ничего делать не нужно.", "No action needed while you use the VPN."),
-                            L("Когда отключишь VPN, подожди несколько секунд и обнови статус. Если появится «Сбой запуска», нажми на него для диагностики.", "After disconnecting the VPN, wait a few seconds and refresh. Click Startup failed for details if it appears."))
+            return HelpText(L("ZapretMac на паузе из-за VPN", "ZapretMac is paused while the VPN is on"),
+                L("Это нормально для ZapretMac.", "This is expected."),
+                L("Пока пользуешься VPN, ничего делать не нужно.", "No action needed while using the VPN."),
+                L("Когда отключишь VPN, подожди несколько секунд. Если ZapretMac не включится сам, открой его в Flow и нажми «Запустить».", "After you disconnect the VPN, wait a few seconds. If ZapretMac stays off, open its page in Flow and click Start."))
         }
         switch value.observation {
         case .missingService:
-            return HelpText(L("Системная служба ZapretMac не установлена.", "The ZapretMac system service isn’t installed."), L("Flow не нашёл файл запуска службы. Одного приложения для обработки трафика недостаточно.", "Flow couldn’t find the launch file. ZapretMac needs its service to handle traffic."),
-                            L("Открой ZapretMac и установи его службу через меню приложения.", "Open ZapretMac and install its service from the app menu."),
-                            L("После установки вернись в Flow и обнови статус.", "Return to Flow and refresh."))
+            return HelpText(L("Установка ZapretMac не завершена", "ZapretMac setup appears incomplete"),
+                L("Flow не нашёл компонент, который запускает ZapretMac в фоне.", "Flow couldn’t find the component that runs ZapretMac in the background."),
+                L("Открой ZapretMac. Нажми его значок в строке меню и выбери установку службы.", "Open ZapretMac. Click its menu bar icon and choose the option to install the service."),
+                L("Если macOS попросит разрешение, убедись, что запрос от ZapretMac. После установки вернись в Flow и повтори проверку.", "If macOS asks for permission, check that the request is from ZapretMac. After setup, check again in Flow."))
         case .missingList(let name):
-            return HelpText(L("Не найден файл \(name).", "File \(name) is missing."),L("Служба проверяет наличие списков адресов при запуске. Без этого файла она может завершиться.", "The service checks address lists during startup. A missing file may cause it to exit."),
-                            L("Нажми «Открыть списки» в разделе ZapretMac и проверь файл.", "Choose Open lists in ZapretMac and check for the file."),
-                            L("Восстанови его из резервной копии или через ZapretMac. Затем перезапусти службу.", "Restore it from a backup or through ZapretMac, then restart the service."))
+            return HelpText(L("ZapretMac не может прочитать список сайтов", "ZapretMac can’t read a website list"),
+                L("Для запуска нужен файл \(name).", "The file \(name) is needed at startup."),
+                L("Нажми «Открыть списки». Если файла \(name) нет и у тебя есть его копия, верни её в эту папку.", "Click Open lists. If \(name) is missing and you have a backup, put it back in this folder."),
+                L("Если копии нет, обратись в поддержку ZapretMac и укажи имя файла. После восстановления запусти ZapretMac заново.", "Without a backup, contact ZapretMac support with the file name. Restart ZapretMac once it’s restored."))
         case .noRoute:
-            return HelpText(L("У Mac нет основного сетевого маршрута.", "No default route on this Mac."),L("Сеть может ещё подключаться после сна. Службе нужен доступный шлюз.", "The network may still be reconnecting after sleep. The service needs a gateway."),
-                            L("Проверь подключение к Wi-Fi или Ethernet.", "Check Wi-Fi or Ethernet."),
-                            L("Дождись появления интернета и обнови статус.", "Wait for internet access and refresh."))
+            return HelpText(L("Mac пока не подключён к сети", "Your Mac isn’t connected to a network yet"),
+                L("После сна подключение может занять несколько секунд.", "Reconnecting after sleep can take a few seconds."),
+                L("В строке меню нажми Wi-Fi и выбери свою сеть. Если используешь кабель, проверь, плотно ли он подключён.", "Click Wi-Fi in the menu bar and choose your network. If you use a cable, check that it’s plugged in."),
+                L("Открой сайт в Safari. Когда он загрузится, повтори проверку в Flow.", "Open a website in Safari. When it loads, check again in Flow."))
         default: break
         }
         switch value.state {
         case .up:
-            return HelpText(value.info,L("Служба работает локально. Доступность Discord и YouTube зависит также от сети, списков адресов и стратегии.", "The service is running locally. Access to Discord and YouTube also depends on the network, lists and strategy."),
-                            L("Если сервис не открывается, проверь его адрес в списках ZapretMac.", "If a service won’t load, check its address in the ZapretMac lists."),
-                            L("Если адрес есть, запомни текущую стратегию, выбери другую, сохрани и перезапусти службу.", "If present, note the current strategy, choose another one, save and restart the service."))
+            return HelpText(L("ZapretMac запущен", "ZapretMac is running"),
+                L("Доступ к сайтам ещё не проверен.", "The sites haven’t been checked yet."),
+                L("Нажми «Проверить», чтобы узнать, отвечают ли Discord и YouTube.", "Click Check to see if Discord and YouTube respond."))
         case .down:
-            return HelpText(value.info,L("Службу могли остановить вручную или отключить её автозапуск.", "The service or its automatic startup may have been turned off."),
-                            L("Если хочешь включить ZapretMac, нажми «Запустить» в его разделе.", "To enable ZapretMac, click Start in its section."),
-                            L("Подтверди действие в macOS и обнови статус через несколько секунд.", "Confirm the action in macOS and refresh in a few seconds."))
-        case .error:
-            return HelpText(value.info,L("Код завершения не указывает точную причину. Возможны смена сети или ошибка настроек службы.", "The exit code doesn’t reveal the exact cause. The network or settings may have changed."),
-                            L("Проверь, что сеть подключена. После смены Wi-Fi подожди несколько секунд и обнови статус.", "Check your connection. After switching Wi-Fi networks, wait a few seconds and refresh."),
-                            L("Если сбой повторяется, проверь последнюю рабочую стратегию в ZapretMac и перезапусти службу.", "If this persists, check the last working strategy and restart the service in ZapretMac."))
+            return HelpText(L("ZapretMac выключен", "ZapretMac is off"),
+                L("Если ты выключил его сам, всё в порядке.", "This is fine if you turned it off intentionally."),
+                L("Если нужен ZapretMac, открой его раздел в Flow и нажми «Запустить».", "To turn it on, open ZapretMac in Flow and click Start."),
+                L("Подожди несколько секунд и открой YouTube или Discord.", "Wait a few seconds and open YouTube or Discord."))
         default:
-            return HelpText(value.info,L("Служба ещё запускается или не смогла создать виртуальный сетевой интерфейс.", "The service is still starting or couldn’t create its virtual interface."),
-                            L("Подожди несколько секунд и обнови статус.", "Wait a few seconds, then refresh."),
-                            L("Если интерфейс не появился, проверь подключение к сети и перезапусти службу в разделе ZapretMac.", "If the interface doesn’t appear, check the network and restart the service in ZapretMac."))
+            return HelpText(value.state == .error ? L("ZapretMac остановился при запуске","ZapretMac stopped during startup") : L("ZapretMac ещё не готов","ZapretMac isn’t ready yet"),
+                L("Точную причину определить пока не удалось.", "Flow couldn’t identify the exact cause."),
+                L("Открой любой сайт в Safari. Если он не загружается, подключись к другой сети Wi-Fi.", "Try a website in Safari. If it won’t load, connect to another Wi-Fi network."),
+                L("Если интернет работает, открой ZapretMac в Flow и нажми «Запустить». Через несколько секунд повтори проверку.", "If the internet works, open ZapretMac in Flow and click Start. Wait a few seconds and check again."))
         }
     }
 }
@@ -131,7 +138,6 @@ extension Verdict {
 struct CheckButton: View {
     @ObservedObject var model: Model
     let service:Service?
-    var onError:(() -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) var reduce
     var body:some View {
         let services = service.map{[$0]} ?? model.visibleServices
@@ -145,7 +151,7 @@ struct CheckButton: View {
         let title = checking ? L("Проверяю…", "Checking…") : !failed.isEmpty ? (service == nil ? L("Сбои · \(failed.count)", "Failed · \(failed.count)"):L("Ошибка", "Error")) : !finished ? L("Проверить", "Check") : service == nil ? (passed == 0 ? L("Нет активных", "None active"):L("Исправно · \(passed)", "Passed · \(passed)")) : reports.first?.label ?? L("Проверить", "Check")
         Button {
             if let bad = failed.first {
-                if let onError { onError() } else { model.helpService = bad }
+                model.helpService = bad
             } else { model.diagnose(services) }
         } label: {
             HStack(spacing:6) {
@@ -168,9 +174,9 @@ struct CheckButton: View {
 extension Service {
     var scope:String {
         switch self {
-        case .tg: return L("Сверим порт с настройками, соединения Telegram с прокси, внешние подключения и последние ошибки в журнале.", "Compare the configured port, Telegram connections, outbound sessions and recent log errors.")
-        case .vpn: return L("Проверим интерфейс Happ и отправим через него HTTPS-запрос к Apple.", "Check the Happ interface and send an HTTPS request to Apple through it.")
-        case .zap: return L("Проверим службу, списки и интерфейс utun50. Если служба активна, запросим по HTTPS шлюз Discord и контрольный адрес YouTube.", "Check the service, lists and utun50. When active, test the Discord gateway and a YouTube endpoint over HTTPS.")
+        case .tg: return L("Проверим, подключён ли Telegram через TG WS Proxy и были ли недавние сбои.", "Check whether Telegram is using TG WS Proxy and look for recent errors.")
+        case .vpn: return L("Проверим, открывается ли сайт Apple через VPN.", "Check whether the Apple website opens through your VPN.")
+        case .zap: return L("Проверим запуск ZapretMac и доступ к Discord и YouTube.", "Check whether ZapretMac is running and Discord and YouTube respond.")
         }
     }
 }
@@ -223,70 +229,121 @@ struct HelpOverlay: View {
         .animation(reduce ? nil:.snappy(duration:0.24),value:presenter.service)
     }
 }
+extension Recovery {
+    var title:String {
+        switch self {
+        case .restartProxy: return L("Перезапустить прокси","Restart proxy")
+        case .startProxy: return L("Запустить прокси","Start proxy")
+        case .connectTelegram: return L("Открыть в Telegram","Open in Telegram")
+        case .openHapp: return L("Открыть Happ","Open Happ")
+        case .openProxy: return L("Открыть TG WS Proxy","Open TG WS Proxy")
+        case .openZap: return L("Открыть ZapretMac","Open ZapretMac")
+        case .proxyPanel: return L("К TG WS Proxy","Go to TG WS Proxy")
+        case .zapPanel: return L("К ZapretMac","Go to ZapretMac")
+        case .lists: return L("Открыть списки","Open lists")
+        }
+    }
+    static func suggested(for service:Service, reading:Reading) -> Recovery? {
+        guard reading.observation != .notInstalled, reading.state != .up, reading.state != .paused else { return nil }
+        switch service {
+        case .vpn: return .openHapp
+        case .tg:
+            if case .portTaken = reading.observation { return .proxyPanel }
+            if reading.observation == .configMissing { return .openProxy }
+            return reading.state == .down ? .startProxy : .restartProxy
+        case .zap:
+            if reading.observation == .missingService { return .openZap }
+            if case .missingList = reading.observation { return .lists }
+            return reading.observation == .noRoute ? nil : .zapPanel
+        }
+    }
+    func perform(_ model:Model) {
+        guard !model.busy, !model.editing else { return }
+        model.helpService = nil
+        switch self {
+        case .restartProxy: model.restartProxy()
+        case .startProxy, .openProxy: model.open(.tg)
+        case .connectTelegram: model.proxyLink(copy:false)
+        case .openHapp: model.open(.vpn)
+        case .openZap: model.open(.zap)
+        case .lists: model.showFile(zapPrefs.appendingPathComponent("lists"))
+        case .proxyPanel,.zapPanel:
+            model.chatting = false
+            model.preferences = false
+            model.page = self == .proxyPanel ? .tg : .zap
+        }
+    }
+}
+
 struct StatusHelp: View {
     @ObservedObject var model:Model
     let service:Service
     let close:()->Void
-    @SwiftUIState var expanded = false
+    @SwiftUIState private var measurements = false
     @Environment(\.accessibilityReduceMotion) var reduce
     var body:some View {
         let r = model.values[service] ?? Reading()
         let report = model.reports[service]
         let checking = model.testing.contains(service)
         let help = helpFor(service,r)
+        let failed = report?.verdict == .failed
+        let action = report?.recovery ?? Recovery.suggested(for:service,reading:r)
         VStack(alignment:.leading,spacing:11) {
             HStack(spacing:8) {
                 ServiceIcon(service:service,active:r.state == .up).frame(width:27,height:27)
                 Text(service.rawValue).font(.system(size:15,weight:.bold))
                 Spacer()
-                Badge(value:r)
+                if failed {
+                    Label(L("Сбой","Failed"),systemImage:"exclamationmark.triangle.fill")
+                        .font(.caption.bold()).foregroundStyle(.red)
+                } else if !checking && report?.verdict != .inactive { Badge(value:r) }
                 Button(action:close) { Image(systemName:"xmark").font(.caption.bold()).frame(width:23,height:23).background(.primary.opacity(0.08),in:Circle()) }.buttonStyle(PressStyle()).accessibilityLabel(L("Закрыть", "Close"))
             }
             Divider()
             ViewThatFits(in:.vertical) {
-                details(report,r,help,checking).fixedSize(horizontal:false,vertical:true)
-                ScrollView { details(report,r,help,checking) }.frame(maxHeight:228)
+                details(report,help,checking).fixedSize(horizontal:false,vertical:true)
+                ScrollView { details(report,help,checking) }.frame(maxHeight:216)
+            }.id(measurements)
+            if report != nil {
+                HStack {
+                    Button(measurements ? (failed ? L("Как исправить","How to fix") : L("Назад","Back")) : L("Все измерения","All results")) {
+                        measurements.toggle()
+                    }.buttonStyle(.link)
+                    Spacer()
+                    if let report { Text(report.date,format:.dateTime.hour().minute().second()).monospacedDigit().foregroundStyle(.secondary) }
+                }.font(.caption)
             }
             Divider()
-            HStack(spacing:9) {
+            HStack(spacing:8) {
                 if r.observation == .notInstalled {
                     Button(L("Указать приложение", "Locate app")) { close(); model.showPreferences(tab:1) }.buttonStyle(.borderedProminent)
-                } else { CheckButton(model:model,service:service) { expanded.toggle() } }
-                if let report {
-                    if report.verdict == .failed {
-                        Button(L("Повторить", "Retry")) { model.diagnose([service]) }.disabled(model.busy)
+                } else {
+                    if !checking, let action {
+                        Button(action.title) { action.perform(model) }.buttonStyle(.borderedProminent)
+                            .disabled(model.busy || model.editing)
                     }
-                    Spacer(minLength:0)
-                    Text(report.date,format:.dateTime.hour().minute().second()).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    if report != nil {
+                        Button(L("Повторить", "Retry")) { model.diagnose([service]) }.disabled(model.busy)
+                    } else {
+                        CheckButton(model:model,service:service)
+                    }
                 }
             }
         }.font(.system(size:12.5)).frame(width:342).padding(16)
-        .animation(reduce ? nil:.smooth(duration:0.22),value:expanded)
+        .animation(reduce ? nil:.smooth(duration:0.22),value:measurements)
         .animation(reduce ? nil:.smooth(duration:0.23),value:checking)
-        .onChange(of:checking) { active in if active { expanded = false } }
-        .onAppear { expanded = report?.verdict == .failed }
-        .onChange(of:service) { _ in expanded = report?.verdict == .failed }
+        .onChange(of:checking) { _ in measurements = false }
+        .onChange(of:service) { _ in measurements = false }
+        .onChange(of:report?.date) { _ in measurements = false }
     }
-    func details(_ report:Report?,_ r:Reading,_ help:HelpText,_ checking:Bool) -> some View {
+    func details(_ report:Report?,_ help:HelpText,_ checking:Bool) -> some View {
         VStack(alignment:.leading,spacing:9) {
-            if let report {
+            if checking {
+                Text(L("Проверяем подключение…","Checking connection…")).font(.headline)
+                Text(service.scope).foregroundStyle(.secondary)
+            } else if let report {
                 Text(report.title).font(.headline)
-                if report.verdict == .failed && expanded {
-                    VStack(alignment:.leading,spacing:8) {
-                        ForEach(report.rows.filter{$0.pass == false}) { row in
-                            Label(row.name+" · "+row.detail,systemImage:"exclamationmark.circle").foregroundStyle(.red)
-                        }
-                        steps(report.remedy)
-                        HStack {
-                            Button(service == .vpn ? L("Открыть Happ", "Open Happ"):L("К настройкам", "Settings")) {
-                                close()
-                                if service == .vpn { model.open(.vpn) } else { model.page = service }
-                            }
-                            Spacer()
-                            Button(L("Все измерения", "All results")) { expanded = false }
-                        }.controlSize(.small)
-                    }.transition(.offset(y:10).combined(with:.opacity))
-                } else {
+                if measurements {
                     ForEach(report.rows) { row in
                         HStack {
                             Image(systemName:row.pass == nil ? "minus.circle" : row.pass == true ? "checkmark.circle.fill":"xmark.circle.fill")
@@ -296,23 +353,20 @@ struct StatusHelp: View {
                             Text(row.detail).fontWeight(.medium).multilineTextAlignment(.trailing)
                         }
                     }
-                    if report.verdict == .failed {
-                        Button(L("Как исправить ›", "How to fix ›")) { expanded = true }.buttonStyle(.link)
-                    } else if let message = report.remedy.first { Text(message).foregroundStyle(.secondary) }
-                }
+                } else { steps(report.remedy) }
             } else {
-                Text(checking ? L("Проверяем подключение…", "Checking connection…") : r.state == .up && service == .tg ? L("Прокси слушает ", "Proxy listening on ") + r.identifier : r.state == .up ? r.info : help.fact).font(.headline)
-                if !checking && r.state != .up {
-                    Text(help.explanation).foregroundStyle(.secondary)
-                    steps(help.steps)
-                } else { Text(service.scope).foregroundStyle(.secondary) }
+                Text(help.fact).font(.headline)
+                Text(help.explanation).foregroundStyle(.secondary)
+                steps(help.steps)
             }
         }.lineSpacing(1.5).frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
     }
     func steps(_ guide:[String]) -> some View {
         ForEach(guide.indices,id:\.self) { i in
             HStack(alignment:.top,spacing:7) {
-                Text("\(i+1)").font(.caption.bold()).frame(width:17,height:17).background(.primary.opacity(0.09),in:Circle())
+                if guide.count > 1 {
+                    Text("\(i+1)").font(.caption.bold()).frame(width:17,height:17).background(.primary.opacity(0.09),in:Circle())
+                }
                 Text(guide[i])
             }
         }

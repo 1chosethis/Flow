@@ -246,8 +246,8 @@ func test() throws {
     var vpn = Reading(.unknown,"Нет профиля","Проверка")
     vpn.observation = .noProfile
     precondition(helpFor(.vpn,vpn).fact.contains(L("профиль","profile")))
-    let connected = Reading(.up,"Слушает порт","Локальный прокси","127.0.0.1:1443")
-    var pathTG = TGPath(port:1443,clients:2,peers:10,telegramOpen:true,fallback:0,resets:0,pool:4)
+    let connected = Reading(.up,"Прокси готов","Локальный прокси","127.0.0.1:1443")
+    var pathTG = TGPath(port:1443,clients:2,peers:10,telegramOpen:true,fallback:0,resets:0)
     precondition(pathTG.report(connected).verdict == .passed)
     pathTG.clients = 0
     precondition(pathTG.report(connected).verdict == .failed)
@@ -259,6 +259,36 @@ func test() throws {
     pathTG.peers = 1
     pathTG.resets = 3
     precondition(pathTG.report(connected).rows.last?.pass == false)
+    let originalLanguage = FlowLanguage.effective
+    for language in [FlowLanguage.ru,.en] {
+        FlowLanguage.effective = language
+        var path = pathTG
+        path.fallback = 3
+        let failure = path.report(connected)
+        precondition(failure.verdict == .failed && failure.recovery == .restartProxy)
+        precondition(failure.rows.last?.detail.contains("3") == true)
+        precondition(failure.remedy.joined().contains(L("через 2 минуты","in 2 minutes")))
+        let query = SupportQuery(service:.tg,intent:.media)
+        let reply = SupportAnswer.compose(query,connected,failure)
+        precondition(reply.title == failure.title && reply.steps == failure.remedy && reply.recovery == .restartProxy)
+        let visible = ([reply.title]+reply.steps).joined().lowercased()
+        for term in ["fallback","reset","ws pool","датацентр","логи","logs","utun","tcp"] {
+            precondition(!visible.contains(term))
+        }
+        path.resets = 0
+        precondition(path.report(connected).title != failure.title)
+        path.fallback = 2
+        precondition(path.report(connected).verdict == .passed)
+        path.clients = 0
+        path.telegramOpen = true
+        precondition(path.report(connected).recovery == .connectTelegram)
+        path.telegramOpen = false
+        precondition(path.report(connected).recovery == nil)
+        precondition(Recovery.suggested(for:.zap,reading:zapReading(pause,false,vpnActive:true)) == nil)
+        precondition(Recovery.suggested(for:.tg,reading:tg) == .proxyPanel)
+        precondition(Recovery.suggested(for:.vpn,reading:vpn) == .openHapp)
+    }
+    FlowLanguage.effective = originalLanguage
     let format = DateFormatter()
     format.locale = Locale(identifier:"en_US_POSIX")
     format.dateFormat = "yyyy-MM-dd HH:mm:ss"
@@ -269,10 +299,14 @@ func test() throws {
     precondition(WebProbe.apple.interpret(0,"200 0.035").0.detail == L("HTTP 200 · 35 мс","HTTP 200 · 35 ms"))
     precondition(WebProbe.youtube.interpret(0,"204 0.5").0.pass == true)
     for code:Int32 in [6,7,28,35,45,60,56,0] {
-        let (row,fix) = WebProbe.discord.interpret(code,"403 0.2")
+        let (row,fix,connectionFailure) = WebProbe.discord.interpret(code,"403 0.2")
+        precondition(connectionFailure == [6,7,28,45,56].contains(code))
         precondition(row.pass == false && fix?.isEmpty == false)
     }
 
+    for status in [403,429,503] {
+        precondition(!WebProbe.youtube.interpret(0,"\(status) 0.5").connectionFailure)
+    }
     try testAssistant()
     try testDistribution()
     print("OK")

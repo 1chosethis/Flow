@@ -52,11 +52,16 @@ jobs:
           ditto -xk "$file" test-unpacked
           codesign --verify --strict test-unpacked/Flow.app
           test-unpacked/Flow.app/Contents/MacOS/Flow --check
-      - name: Publish a new prerelease
+      - name: Publish a new release
         env:
+          STABLE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release Flow stable ') }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          channel=--prerelease
+          if [[ "$STABLE" == "true" ]]; then
+            channel=--latest
+          fi
           gh release create "v$VERSION" "build/Flow-$VERSION-macOS-universal.zip" build/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "Flow $VERSION · macOS Universal" \
-            --notes-file docs/RELEASE.md --prerelease
+            --notes-file docs/RELEASE.md "$channel"

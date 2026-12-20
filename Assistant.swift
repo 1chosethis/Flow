@@ -131,6 +131,7 @@ struct SupportAnswer {
     var target:Service?
     var settings = false
     var choices:[String] = []
+    var recovery:Recovery?
 
     static func inspect(_ query:SupportQuery, recent:Report?, includeVPN:Bool) -> Self {
         let s = query.service
@@ -154,34 +155,30 @@ struct SupportAnswer {
         }
         var title = report?.title ?? helpFor(s,r).fact
         var steps = report?.remedy ?? []
-        if let report, report.verdict == .failed, let evidence = report.rows.first(where:{$0.pass == false}) {
-            title += " · " + evidence.name + " — " + evidence.detail
-        }
         if r.state == .paused && s == .zap {
             title = L("ZapretMac на паузе из-за VPN. Это штатно.", "ZapretMac is paused for VPN. This is expected.")
             steps = [L("Перезапуск не нужен. Если Discord или YouTube сейчас недоступен, проверь соединение в VPN-клиенте.", "No restart needed. If Discord or YouTube is unreachable, check the connection in your VPN app."),
                      L("Чтобы проверить сам ZapretMac, отключи VPN, когда это будет удобно, и повтори проверку.", "To test ZapretMac itself, disconnect the VPN when convenient and run the check again.")]
         } else if report == nil && s == .zap && r.state == .up {
             title = L("ZapretMac запущен. Сайты ещё не проверены.", "ZapretMac is running. Websites haven’t been tested yet.")
-            steps = [L("Нажми «Проверить». Flow запросит шлюз Discord и контрольный адрес YouTube по HTTPS. Результаты появятся в панели проверки.", "Click Check to test the Discord gateway and a YouTube endpoint over HTTPS. Results will appear in the diagnostics panel.")]
+            steps = [L("Нажми «Проверить». Flow попробует открыть Discord и YouTube и подскажет, что делать дальше.", "Click Check. Flow will test Discord and YouTube and suggest what to do next.")]
         }
         if s == .tg && report?.verdict == .passed && q.intent == .status {
-            steps = [L("У прокси есть внешние соединения. Flow не проверяет доставку сообщений.", "The proxy has outbound connections. Flow cannot confirm message delivery."),
-                     L("Если чат зависает, открой другой чат и нажми «Проверить» во время сбоя. Посмотри, не пропали ли внешние соединения и нет ли повторных сбросов за две минуты.", "If a chat stalls, open another chat and click Check while it stalls. Look for lost outbound sessions or repeated resets in the last two minutes.")]
+            steps = [L("Попробуй отправить сообщение в «Избранное». Flow видит подключение, но не читает сообщения и не проверяет их доставку.", "Send a message to Saved Messages. Flow sees the connection but doesn’t read messages or check delivery."),
+                     L("Если сообщение не уходит, открой TG WS Proxy в Flow и нажми «Перезапустить прокси». Затем попробуй ещё раз.", "If the message won’t send, open TG WS Proxy in Flow and click Restart proxy. Then try again.")]
         }
-        let keepRemedy = (r.state == .paused || report?.verdict == .failed) && q.intent == .start
-        if !keepRemedy, let guide = guide(q.intent,service:s) {
-            if r.state == .paused || report?.verdict == .failed {
-                steps = Array(steps.prefix(1)) + guide
-            } else { steps = guide }
+        let hasProblem = r.state == .paused || report?.verdict == .failed || report?.verdict == .inactive
+        let symptom = [Intent.start,.voice,.media,.video,.status].contains(q.intent)
+        if !(hasProblem && (symptom || q.intent == .port)), let guide = guide(q.intent,service:s) {
+            steps = guide
         } else if steps.isEmpty { steps = helpFor(s,r).steps }
-        if q.retry && r.state == .up {
-            let follow = s == .tg
-              ? L("Если сбой остался, нажми «Открыть логи» и проверь последнюю ошибку по времени. При повторяющихся reset или fallback проверь датацентры в оригинальных настройках.", "If it still fails, choose Open logs and check the latest error. For repeated reset or fallback entries, test data centers in Original settings.")
-              : L("Сравни с другой сетью. Если сбой только здесь, проверь исключения в списках и открой «Отчёт о тесте» после теста стратегий.", "Compare with another network. If only this network fails, check exclusions and open Test report after testing strategies.")
-            steps = [follow]+Array(steps.suffix(1))
+        if q.retry && r.state == .up && (report?.recovery == .restartProxy || !hasProblem) {
+            steps = [
+                L("Подключи Mac к другой сети, например к точке доступа телефона. Открой тот же чат или сайт.", "Try another network, such as your phone’s hotspot. Open the same chat or site."),
+                L("Если всё заработало, вернись к своей сети и подключись к ней заново. Если нет, нажми «Проверить» и посмотри, изменилось ли сообщение.", "If it works, reconnect to your usual network. Otherwise, click Check to see if the problem has changed.")
+            ]
         }
-        return Self(title:title,steps:steps,target:s)
+        return Self(title:title,steps:steps,target:s,recovery:hasProblem && (symptom || q.intent == .port) ? report?.recovery : nil)
     }
 
     static func guide(_ intent:Intent, service:Service) -> [String]? {
@@ -197,10 +194,10 @@ struct SupportAnswer {
             L("Параметры журнала находятся в «Настройки → Ресурсы». Перед отправкой отчёта удали ссылки и ключи.", "Log options are in Settings → Resources. Remove links and keys before sharing a report.")]
         case .media: return [
             L("Сравни текстовое сообщение и небольшое фото в одном чате. Если зависает только фото, проверь загрузку медиа в настройках Telegram.", "Compare a text message and a small photo in one chat. If only the photo stalls, check Telegram’s media download settings."),
-            L("В TG WS Proxy → Настройки → Cloudflare проверь выбранные домены и загрузку по HTTP/2. Сверь время зависания с ошибками в журнале.", "Check the selected domains and HTTP/2 downloads in TG WS Proxy → Settings → Cloudflare. Compare the time of the stall with log errors.")]
+            L("Нажми на фото, чтобы загрузить его вручную. Если оно всё ещё не открывается, нажми TG WS Proxy → «Перезапустить прокси» и попробуй снова.", "Click the photo to download it manually. If it still won’t open, choose TG WS Proxy → Restart proxy and try again.")]
         case .pool: return [
             L("Проверь TG WS Proxy → Настройки → Ресурсы. При пуле 0 прямой маршрут WebSocket отключён.", "Check TG WS Proxy → Settings → Resources. A pool size of 0 disables direct WebSocket connections."),
-            L("Если часто видишь fallback, открой «Оригинальные настройки» и проверь доступность датацентров. Одиночный переход на резерв не доказывает сбой.", "For frequent fallbacks, test the data centers in Original settings. A single fallback does not prove a failure.")]
+            L("Если Telegram работает, оставь настройки как есть. Если чаты зависают, нажми TG WS Proxy → «Перезапустить прокси» и открой чат снова.", "If Telegram works, leave the settings alone. If chats freeze, choose TG WS Proxy → Restart proxy and try again.")]
         case .strategy: return [
             L("Универсальной стратегии нет. Запомни текущую и открой ZapretMac → «Тест стратегий» без VPN. Тест временно прерывает связь.", "Note your current strategy. Run ZapretMac → Test strategies with VPN off. The test briefly interrupts connectivity."),
             L("В «Отчёте о тесте» найди вариант для нужного сайта. Выбери его, сохрани и перезапусти службу.", "Use Test report to find a strategy for your site. Select it, save and restart the service.")]
@@ -215,7 +212,7 @@ struct SupportAnswer {
             L("Если зависает RTC, сравни тот же канал с другой сетью. Это поможет отделить проблему сети от настройки звука.", "If RTC gets stuck, try the same channel on another network to distinguish a network issue from audio settings.")]
         case .video: return [
             L("Тест YouTube проверяет доступ к сайту. Скорость видео он не измеряет. Сравни один ролик на низком качестве и в обычном режиме.", "The YouTube check tests reachability. It cannot measure streaming speed. Compare the same video at low and normal quality."),
-            L("Если страница открывается, а ролик зависает, сравни с другой сетью. В ZapretMac проверь списки Google и исключения.", "If the page opens but playback stalls, compare another network. Review Google lists and exclusions in ZapretMac.")]
+            L("Если страница открывается, а ролик зависает, сравни с другой сетью. Если это помогло, попробуй подключиться к своей сети заново.", "If the page opens but playback stalls, compare another network. If that helps, try reconnecting to your usual network.")]
         case .access: return [
             L("Для обращения к меню других приложений открой настройки Flow → «Доступ». Разрешение «Универсальный доступ» нужно для теста стратегий и оригинальных настроек.", "Open Flow settings → Access. Accessibility is needed for Test strategies and Original settings."),
             L("При управлении службой macOS может запросить пароль администратора. Не вводи пароли в чат.", "macOS may request administrator credentials for service changes. Never type passwords in chat.")]

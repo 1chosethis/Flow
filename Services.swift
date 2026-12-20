@@ -81,11 +81,11 @@ func tgReading() -> Reading {
         if line.hasPrefix("c") { matched = line == "cTgWsProxy" }
         if matched && line.hasPrefix("n") {
             let endpoint = String(line.dropFirst())
-            return Reading(.up,L("Слушает порт", "Listening"),endpoint,endpoint)
+            return Reading(.up,L("Прокси готов", "Proxy ready"),endpoint,endpoint)
         }
     }
     let running = !NSRunningApplication.runningApplications(withBundleIdentifier:tgID).isEmpty
-    return running ? Reading(.wait,L("Нет порта", "No port"),L("Программа открыта, но порт прокси не обнаружен.", "The app is open, but Flow couldn’t find the proxy port.")) : Reading(.down,L("Выключен", "Off"),L("Локальный порт прокси не обнаружен.", "No local proxy port detected."))
+    return running ? Reading(.wait,L("Не готов", "Not ready"),L("Программа открыта, но порт прокси не обнаружен.", "The app is open, but Flow couldn’t find the proxy port.")) : Reading(.down,L("Выключен", "Off"),L("Локальный порт прокси не обнаружен.", "No local proxy port detected."))
 }
 func vpnRoute(_ route: String) -> Bool {
     for line in route.split(separator:"\n") {
@@ -107,7 +107,7 @@ func zapReading(_ report: String, _ hasTunnel: Bool, vpnActive: Bool = false) ->
         }
         return Reading(.error,L("Сбой запуска", "Startup failed"),L("Служба завершилась с кодом \(code). macOS может повторять запуск.", "The service exited with code \(code). macOS may retry."))
     }
-    return Reading(.wait,L("Нет интерфейса", "No interface"),L("Ожидается запуск службы и интерфейса utun50.", "Waiting for the service and utun50 to start."))
+    return Reading(.wait,L("Запускается", "Starting"),L("Ожидается запуск службы и интерфейса utun50.", "Waiting for the service and utun50 to start."))
 }
 let zapLists = ["list-general","list-general-user","list-google","list-exclude","list-exclude-user","ipset-all","ipset-exclude","ipset-exclude-user"]
 func withAvailability(_ service:Service, _ reading:Reading, installed: @autoclosure () -> Bool) -> Reading {
