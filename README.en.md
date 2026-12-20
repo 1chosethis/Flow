@@ -19,7 +19,7 @@ The conversation stays in memory for up to eight exchanges. Clear it with the tr
 
 ## Getting started
 
-The 0.7.1 prerelease targets macOS 13 or later on Apple Silicon and Intel. Tested on Apple Silicon running macOS 27.2.1. The build checks that every bundled Mach-O file includes arm64 and x86_64. Testing on physical Intel hardware and macOS 13 is pending.
+**Flow 0.7.1 is the first stable release.** It targets macOS 13 or later on Apple Silicon and Intel. Tested on Apple Silicon running macOS 27.2.1. The build checks that every bundled Mach-O file includes arm64 and x86_64. Testing on physical Intel hardware and macOS 13 is pending.
 
 1. [Download the universal ZIP](https://github.com/1chosethis/Flow/releases/download/v0.7.1/Flow-0.7.1-macOS-universal.zip), extract it into Applications and open Flow. To build locally, run `zsh build.sh` and then `build/Flow.app/Contents/MacOS/Flow --check` with Swift 6.2+ and the macOS 26+ SDK.
 2. Click **Install** next to a missing client. Flow installs [TG WS Proxy](https://github.com/Flowseal/tg-ws-proxy) and [ZapretMac](https://github.com/Flowseal/zapret-mac-discord-youtube) from official releases and opens the [Mac App Store](https://apps.apple.com/app/id6504287215?platform=mac) for Happ. Open each client once to complete setup. ZapretMac 1.1.2 requires macOS 14+. Bring your own subscription for Happ.
@@ -62,8 +62,9 @@ Flow began as an experiment with **Astra 6.3**. [1chosethis](https://github.com/
 | **0.6.0** · local troubleshooting assistant | December 20, 2026, 02:48 |
 | **0.6.1** · resume a previous troubleshooting topic | December 20, 2026, 02:57 |
 | [**0.7.0**](https://github.com/1chosethis/Flow/releases/tag/v0.7.0) · first public prerelease with client installation and update checks | December 20, 2026, 03:23 |
+| [**0.7.1**](https://github.com/1chosethis/Flow/releases/tag/v0.7.1) · first stable release with a fix for clipped settings tabs | December 20, 2026, 16:22 |
 
-The first public release took **7 hours and 44 minutes including breaks**, measured from the start of work to publication on GitHub.
+The first public prerelease took **7 hours and 44 minutes including breaks**, measured from the start of work to publication on GitHub.
 
 Thanks to [Flowseal](https://github.com/Flowseal) for the two projects that inspired Flow. Flow is independently maintained.
 

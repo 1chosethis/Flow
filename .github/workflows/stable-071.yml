@@ -1,0 +1,31 @@
+name: Mark Flow 0.7.1 as the latest stable release
+on:
+  push:
+    branches: [main]
+    paths: [docs/RELEASE.md]
+permissions:
+  contents: write
+jobs:
+  notes:
+    if: github.repository == '1chosethis/Flow' && github.event.before == 'eb9feb6bd77cbea9d25e08019514e02733f58190'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Promote the existing release and update its notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          gh api "$api/releases/490043850" > original.json
+          gh api -H 'Accept: application/vnd.github.raw+json' "$api/contents/docs/RELEASE.md?ref=$GITHUB_SHA" > notes.md
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          previous = json.loads(pathlib.Path('original.json').read_text())
+          assert previous['tag_name'] == 'v0.7.1' and previous['prerelease'] and not previous['draft']
+          assert hashlib.sha256(previous['body'].encode()).hexdigest() == '024d4af929c5cdfa6b8d59db6c838d18a1af61266ce963dbc4a56fef30857003'
+          body = pathlib.Path('notes.md').read_bytes()
+          assert hashlib.sha256(body).hexdigest() == 'f4ba19f23efc92fd1846953f84d07a652a757ce7f911a519762a56b2273a92db'
+          pathlib.Path('patch.json').write_text(json.dumps({'prerelease': False, 'make_latest': 'true', 'body': body.decode()}))
+          PY
+          gh api --method PATCH "$api/releases/490043850" --input patch.json --jq .html_url
