@@ -1,32 +1,33 @@
-# Flow 0.7.2 · понятные подсказки при сбоях
+# Flow 0.7.3 · выбор источника для установки Happ
 
 **Happ, TG WS Proxy и ZapretMac в одной панели macOS.** Открыл крышку ноутбука, нажал на значок Flow и сразу видишь, куда подключён Telegram, активен ли VPN и почему ZapretMac встал на паузу.
 
-[**Скачать Flow для Mac**](https://github.com/1chosethis/Flow/releases/download/v0.7.2/Flow-0.7.2-macOS-universal.zip) · [SHA-256](https://github.com/1chosethis/Flow/releases/download/v0.7.2/SHA256SUMS.txt) · [Руководство](https://github.com/1chosethis/Flow/blob/v0.7.2/docs/GUIDE.md) · [English](https://github.com/1chosethis/Flow/blob/main/README.en.md)
+[**Скачать Flow для Mac**](https://github.com/1chosethis/Flow/releases/download/v0.7.3/Flow-0.7.3-macOS-universal.zip) · [SHA-256](https://github.com/1chosethis/Flow/releases/download/v0.7.3/SHA256SUMS.txt) · [Руководство](https://github.com/1chosethis/Flow/blob/v0.7.3/docs/GUIDE.md) · [English](https://github.com/1chosethis/Flow/blob/main/README.en.md)
 
 <p align="center">
-<img src="https://raw.githubusercontent.com/1chosethis/Flow/v0.7.2/docs/images/dashboard-ru.png" width="46%" alt="Состояние подключений в Flow">
-<img src="https://raw.githubusercontent.com/1chosethis/Flow/v0.7.2/docs/images/diagnostics-ru.png" width="46%" alt="Что делать, если в Telegram не загружаются фото">
+<img src="https://raw.githubusercontent.com/1chosethis/Flow/v0.7.3/docs/images/dashboard-ru.png" width="46%" alt="Состояние подключений в Flow">
+<img src="https://raw.githubusercontent.com/1chosethis/Flow/v0.7.3/docs/images/diagnostics-ru.png" width="46%" alt="Что делать, если в Telegram не загружаются фото">
 </p>
 
 ## Что изменилось
 
-- **Нажми на красный результат проверки.** Flow объяснит, что произошло, что попробовать сначала и как понять, что связь восстановилась. Подробные цифры остались в разделе **«Все измерения»**.
-- **Если в Telegram не загружаются фото**, открой новое фото в чате. Загрузилось? Ничего не меняй и повтори проверку через две минуты. Зависло? Нажми **«Перезапустить прокси»** прямо в подсказке и попробуй ещё раз. Если Telegram вообще не подключился к TG WS Proxy, появится **«Открыть в Telegram»**.
-- **Для Happ и ZapretMac** подсказки зависят от результата проверки. Если сайт временно недоступен, Flow предложит попробовать позже. При паузе ZapretMac из-за VPN ничего исправлять не нужно.
+Если Happ ещё не установлен, нажми **«Установить»** рядом с ним в главной панели или в **Настройки → Версии**. Выбери один из двух источников.
 
-Подсказки работают на русском и английском. В чате тоже появились кнопки для исправления проблем. Сама проверка не перезапускает приложения и не меняет настройки.
+- **[Mac App Store](https://apps.apple.com/app/id6504287215?platform=mac)** — нажми «Загрузить».
+- **[GitHub](https://github.com/Happ-proxy/happ-desktop/releases/latest)** — открой Assets, скачай **Happ.macOS.universal.dmg** и перенеси Happ в «Программы».
+
+Пока ты не выбрал источник, Flow ничего не открывает. Если Happ уже есть на Mac, переустанавливать его не нужно.
 
 **Уже пользуешься Flow?** Открой **Настройки → Версии → Проверить обновления** и нажми **«Обновить»** в строке Flow.
 
 ## Установка
 
-1. Скачай **Flow-0.7.2-macOS-universal.zip** из Assets. Распакуй и перенеси **Flow.app** в «Программы». Один файл для Apple Silicon и Intel, macOS 13 и новее.
+1. Скачай **Flow-0.7.3-macOS-universal.zip** из Assets. Распакуй и перенеси **Flow.app** в «Программы». Один файл для Apple Silicon и Intel, macOS 13 и новее.
 2. Запусти Flow. Панель открывается из строки меню. Повторное нажатие сворачивает её обратно.
-3. Если клиента нет, на месте статуса будет **«Установить»**. Flow скачает TG WS Proxy или ZapretMac из официального релиза, проверит пакет и добавит приложение в панель. Для Happ откроется Mac App Store. После установки вернись в Flow.
+3. Если клиента нет, на месте статуса будет **«Установить»**. Flow скачает TG WS Proxy или ZapretMac из официального релиза, проверит пакет и добавит приложение в панель. Для Happ выбери Mac App Store или GitHub. После установки вернись в Flow.
 4. Один раз запусти нужные приложения. Для Telegram подтверди прокси, для ZapretMac установи службу из его меню. Свою подписку добавь в Happ. Ненужные строки можно скрыть в настройках.
 
-Для ZapretMac 1.1.2 требуется macOS 14 или новее. Flow можно [собрать самостоятельно](https://github.com/1chosethis/Flow/blob/v0.7.2/docs/BUILD.md).
+Для ZapretMac 1.1.2 требуется macOS 14 или новее. Flow можно [собрать самостоятельно](https://github.com/1chosethis/Flow/blob/v0.7.3/docs/BUILD.md).
 
 ### Если macOS не даёт открыть Flow
 

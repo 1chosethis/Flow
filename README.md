@@ -1,6 +1,6 @@
 ![Flow — управление сетевыми приложениями в строке меню macOS](docs/images/flow.png)
 
-[**Скачать для Mac**](https://github.com/1chosethis/Flow/releases/download/v0.7.2/Flow-0.7.2-macOS-universal.zip) · [Все выпуски](https://github.com/1chosethis/Flow/releases) · [English](README.en.md) · [Руководство](docs/GUIDE.md) · [Сборка](docs/BUILD.md) · [Изменения](CHANGELOG.md)
+[**Скачать для Mac**](https://github.com/1chosethis/Flow/releases/download/v0.7.3/Flow-0.7.3-macOS-universal.zip) · [Все выпуски](https://github.com/1chosethis/Flow/releases) · [English](README.en.md) · [Руководство](docs/GUIDE.md) · [Сборка](docs/BUILD.md) · [Изменения](CHANGELOG.md) · [Windows](https://github.com/1chosethis/Flow-Windows) · [Arch Linux](https://github.com/1chosethis/Flow-Arch)
 
 # Flow для macOS
 
@@ -16,9 +16,9 @@ Flow объединяет три приложения в одной панели
 
 ## Первый запуск
 
-**Flow 0.7.2** · Стабильный выпуск. Универсальная сборка рассчитана на macOS 13 Ventura и новее, Apple Silicon и Intel. На macOS 26 и новее используется Liquid Glass. На ранних версиях — системное размытие.
+**Flow 0.7.3** · Стабильный выпуск. Универсальная сборка рассчитана на macOS 13 Ventura и новее, Apple Silicon и Intel. На macOS 26 и новее используется Liquid Glass. На ранних версиях — системное размытие.
 
-1. Скачай [Flow 0.7.2](https://github.com/1chosethis/Flow/releases/tag/v0.7.2), распакуй ZIP, перенеси приложение в «Программы» и запусти. Нажми на значок с тремя точками в строке меню.
+1. Скачай [Flow 0.7.3](https://github.com/1chosethis/Flow/releases/tag/v0.7.3), распакуй ZIP, перенеси приложение в «Программы» и запусти. Нажми на значок с тремя точками в строке меню.
 2. Если чего-то не хватает, нажми **«Установить»** рядом с нужным приложением. TG WS Proxy и ZapretMac загружаются напрямую из репозиториев Flowseal и появляются на панели автоматически. Для Happ выбери Mac App Store или [GitHub](https://github.com/Happ-proxy/happ-desktop/releases/latest). Вернись в Flow после установки.
 3. Запусти нужные клиенты хотя бы раз. Подтверди прокси в Telegram, установи службу из меню ZapretMac или добавь свою подписку в Happ. У каждого приложения своя первичная настройка. Flow не поставляет серверы или подписки.
 4. Наведи курсор на синий логотип в панели и нажми шестерёнку или используй **⌘,**. В «Приложениях» можно скрыть лишнее или указать путь вручную. В «Запуске» выбери язык, автозапуск и показ панели после сна.
