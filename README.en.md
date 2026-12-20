@@ -40,6 +40,32 @@ Flow only contacts those sites on a manual check. Local status refreshes do not 
 
 ## Project history
 
-Flow was created while testing **Astra 6/3**. The project started on December 19, 2026 at 19:39 Moscow time. The first app was built at 19:51. The bilingual universal build was completed on December 20 at 00:08. Local file timestamps span **4 hours and 29 minutes including breaks**.
+Flow began as an experiment with **Astra 6.3**. [1chosethis](https://github.com/1chosethis) designed the app and tested it on a Mac. **OpenAI Codex** helped write the code, prepare tests and set up the GitHub release workflow.
+
+| Milestone | Moscow time (UTC+3) |
+| --- | --- |
+| Work started | December 19, 2026, 19:39 |
+| **0.1.0** · first menu bar panel | December 19, 2026, 19:51 |
+| **0.4.2** · opening and closing animations | December 19, 2026, 23:51 |
+| **0.5.0** · bilingual universal build | December 20, 2026, 00:08 |
+| **0.6.0** · local troubleshooting assistant | December 20, 2026, 02:48 |
+| **0.6.1** · resume a previous troubleshooting topic | December 20, 2026, 02:57 |
+| [**0.7.0**](https://github.com/1chosethis/Flow/releases/tag/v0.7.0) · first public prerelease with client installation and update checks | December 20, 2026, 03:23 |
+
+The first public release took **7 hours and 44 minutes including breaks**, measured from the start of work to publication on GitHub.
 
 Thanks to [Flowseal](https://github.com/Flowseal) for the two projects that inspired Flow. Flow is independently maintained.
+
+## Compatibility and feedback
+
+Flow targets macOS 13 or later. ZapretMac 1.1.2 requires macOS 14 or later. We tested the universal build on Apple Silicon, including the Intel version under Rosetta. Testing on physical Intel hardware and macOS 13 is still pending.
+
+[Report a bug](https://github.com/1chosethis/Flow/issues/new?template=bug.md) · Include your processor, macOS version and the affected app versions. Remove keys, subscription links and personal information before sharing screenshots.
+
+---
+
+If Flow helped, you can chip in for a ChatGPT subscription ☕
+
+**USDT · TRON (TRC-20)**
+
+`TFVdJc4nJQWbQUPbE6Shwr2TdThKKYzDeM`

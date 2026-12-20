@@ -2,7 +2,7 @@
 
 **Happ, TG WS Proxy и ZapretMac в одной панели macOS.** Открыл крышку ноутбука, нажал на значок Flow и сразу видишь, куда подключён Telegram, активен ли VPN и почему ZapretMac встал на паузу.
 
-[**Скачать Flow для Mac**](https://github.com/1chosethis/Flow/releases/download/v0.7.0/Flow-0.7.0-macOS-universal.zip) · [SHA-256](https://github.com/1chosethis/Flow/releases/download/v0.7.0/SHA256SUMS.txt) · [Руководство](https://github.com/1chosethis/Flow/blob/v0.7.0/docs/GUIDE.md) · [English](https://github.com/1chosethis/Flow/blob/v0.7.0/README.en.md)
+[**Скачать Flow для Mac**](https://github.com/1chosethis/Flow/releases/download/v0.7.0/Flow-0.7.0-macOS-universal.zip) · [SHA-256](https://github.com/1chosethis/Flow/releases/download/v0.7.0/SHA256SUMS.txt) · [Руководство](https://github.com/1chosethis/Flow/blob/v0.7.0/docs/GUIDE.md) · [English](https://github.com/1chosethis/Flow/blob/main/README.en.md)
 
 <p align="center">
 <img src="https://raw.githubusercontent.com/1chosethis/Flow/v0.7.0/docs/images/dashboard-ru.png" width="46%" alt="Состояние подключений в Flow">
@@ -42,7 +42,9 @@
 
 ## Откуда взялся Flow
 
-Проект появился во время тестирования возможностей **Astra 6/3**. Начали 19 декабря 2026 в 19:39 по Москве. В 19:51 заработала первая панель, а в 00:08 следующего дня была готова двуязычная универсальная сборка 0.5.0. До этой точки прошло **4 часа 29 минут с учётом пауз**. Позже добавились локальный помощник, установка клиентов и обновления.
+Flow родился во время тестирования **Astra 6.3**. [1chosethis](https://github.com/1chosethis) придумал приложение и проверял его на своём Mac. **OpenAI Codex** помог написать код, подготовить тесты и настроить сборку на GitHub.
+
+Работа началась 19 декабря 2026 в 19:39 по Москве. Через 12 минут заработала первая панель. За ночь в ней появились два языка, локальный помощник, установка клиентов и проверка обновлений. Первый публичный выпуск **Flow 0.7.0** вышел 20 декабря в 03:23 по Москве. Всего прошло **7 часов 44 минуты с учётом пауз**.
 
 Спасибо [Flowseal](https://github.com/Flowseal) за [TG WS Proxy](https://github.com/Flowseal/tg-ws-proxy) и [ZapretMac](https://github.com/Flowseal/zapret-mac-discord-youtube). Именно эти проекты подсказали идею общей панели. Flow развивается независимо. [Happ](https://apps.apple.com/app/id6504287215?platform=mac) устанавливается отдельно.
 
@@ -53,4 +55,5 @@
 Если Flow пригодился, можно закинуть на подписку ChatGPT ☕
 
 **USDT · TRON (TRC-20)**
+
 `TFVdJc4nJQWbQUPbE6Shwr2TdThKKYzDeM`
