@@ -37,11 +37,12 @@ extension Model {
         }
     }
 
-    @MainActor func install(_ product:Product) {
+    @MainActor func install(_ product:Product, source:HappSource? = nil) {
         guard !busy, !editing, testing.isEmpty, checkingVersions.isEmpty else { return }
         if product == .happ {
+            guard let source else { return }
             if hidden.contains(Service.vpn.id) { include(.vpn,true) }
-            NSWorkspace.shared.open(product.homepage)
+            if !NSWorkspace.shared.open(source.url) { note = L("Не удалось открыть страницу Happ.", "Couldn’t open the Happ page.") }
             return
         }
         let existing = product.installed
@@ -114,6 +115,7 @@ struct InstallButton:View {
     var update = false
     var compact = false
     @UpdateState private var confirm = false
+    @UpdateState private var showSources = false
     var title:String {
         if model.installing == product { return L("Загрузка…","Loading…") }
         if update { return model.versions[product]?.current == nil ? L("Заменить","Replace") : L("Обновить","Update") }
@@ -121,7 +123,9 @@ struct InstallButton:View {
     }
     var body:some View {
         Button {
-            if product == .happ || !product.minimumOK { model.install(product) }
+            if product == .happ && !update { showSources = true }
+            else if product == .happ { model.install(.happ,source:.appStore) }
+            else if !product.minimumOK { model.install(product) }
             else { confirm = true }
         } label:{
             HStack(spacing:5) {
@@ -132,7 +136,14 @@ struct InstallButton:View {
                 .foregroundStyle(Color.blue).background(Color.blue.opacity(0.15),in:Capsule())
                 .contentShape(Capsule())
         }.buttonStyle(PressStyle()).disabled(model.busy || !model.testing.isEmpty || !model.checkingVersions.isEmpty || model.editing)
-        .help(product == .happ ? L("Открыть Mac App Store","Open Mac App Store") : product.homepage.absoluteString)
+        .help(product == .happ ? (update ? "Mac App Store" : L("Выбрать источник Happ","Choose a source for Happ")) : product.homepage.absoluteString)
+        .alert(L("Откуда скачать Happ?", "Where do you want to get Happ?"),isPresented:$showSources) {
+            Button(HappSource.appStore.title) { model.install(.happ,source:.appStore) }
+            Button(HappSource.github.title) { model.install(.happ,source:.github) }
+            Button(L("Отмена","Cancel"),role:.cancel) {}
+        } message: {
+            Text(L("В App Store нажми «Загрузить». На GitHub выбери Happ.macOS.universal.dmg в разделе Assets.", "In the App Store, click Get. On GitHub, choose Happ.macOS.universal.dmg under Assets."))
+        }
         .alert(product.name+" · "+(model.versions[product]?.release.version ?? L("последняя версия","latest release")),isPresented:$confirm) {
             Button(L("Отмена","Cancel"),role:.cancel) {}
             Button(title) { model.install(product) }

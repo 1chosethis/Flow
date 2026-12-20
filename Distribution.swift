@@ -2,6 +2,13 @@ import AppKit
 import CryptoKit
 import CoreServices
 
+enum HappSource:CaseIterable {
+    case appStore, github
+    var title:String { self == .appStore ? "Mac App Store" : "GitHub" }
+    var url:URL {
+        self == .appStore ? Product.happ.homepage : URL(string:"https://github.com/Happ-proxy/happ-desktop/releases/latest")!
+    }
+}
 enum Product:String,CaseIterable {
     case flow, happ, proxy, zapret
     init(_ s:Service) { switch s { case .tg:self = .proxy; case .vpn:self = .happ; case .zap:self = .zapret } }
@@ -240,6 +247,8 @@ func testDistribution() throws {
     let other = String(decoding:data,as:UTF8.self).replacingOccurrences(of:"1chosethis",with:"someone")
     precondition((try? Release.parse(Data(other.utf8),for:.flow)) == nil)
     let store = Data(#"{"results":[{"trackId":6504287215,"bundleId":"su.ffg.happ","version":"6.6.0"}]}"#.utf8)
+    precondition(HappSource.allCases.map { $0.url.host } == ["apps.apple.com","github.com"])
+    precondition(HappSource.github.url.path == "/Happ-proxy/happ-desktop/releases/latest")
     let app = try Release.parse(store,for:.happ)
     precondition(app.version == "6.6.0" && app.url == Product.happ.homepage)
 }
