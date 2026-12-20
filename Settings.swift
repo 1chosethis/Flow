@@ -166,19 +166,60 @@ struct LoginOptions:View {
     }
 }
 
+// A large NSSegmentedControl can request four times the widest translated
+// label, pushing the entire settings stack past the panel's trailing edge.
+private struct SettingsTabs: View {
+    @Binding var selection: Int
+    @Namespace private var indicator
+
+    var body: some View {
+        let labels = [L("Запуск","Startup"), L("Приложения","Apps"),
+                      L("Доступ","Access"), L("Версии","Updates")]
+        HStack(spacing:0) {
+            ForEach(labels.indices,id:\.self) { index in
+                let selected = index == selection
+                Button {
+                    selection = index
+                } label: {
+                    Text(labels[index])
+                        .font(.system(size:13,weight:.medium))
+                        .foregroundStyle(selected ? Color.white : Color.primary)
+                        .lineLimit(1).minimumScaleFactor(0.85)
+                        .padding(.horizontal,4)
+                        .frame(minWidth:0,maxWidth:.infinity)
+                        .frame(height:28)
+                        .background {
+                            if selected {
+                                Capsule().fill(accent).matchedGeometryEffect(id:"tab",in:indicator)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .background(.primary.opacity(0.085),in:Capsule())
+        .accessibilityElement(children:.contain)
+        .accessibilityLabel(L("Раздел","Section"))
+        .onMoveCommand { direction in
+            switch direction {
+            case .left: selection = max(0,selection-1)
+            case .right: selection = min(labels.count-1,selection+1)
+            default: break
+            }
+        }
+    }
+}
+
 struct SettingsBody:View {
     @ObservedObject var model:Model
     @Environment(\.accessibilityReduceMotion) private var reduce
     @LocalState private var trusted = AXIsProcessTrusted()
     var body:some View {
         VStack(alignment:.leading,spacing:11) {
-            Picker(L("Раздел", "Section"),selection:$model.settingsTab) {
-                Text(L("Запуск", "Startup")).tag(0)
-                Text(L("Приложения", "Apps")).tag(1)
-                Text(L("Доступ", "Access")).tag(2)
-                Text(L("Версии", "Updates")).tag(3)
-            }.labelsHidden().pickerStyle(.segmented).controlSize(.large).frame(maxWidth:.infinity)
-            ScrollView {
+            SettingsTabs(selection:$model.settingsTab)
+            ScrollView(.vertical) {
                 VStack(alignment:.leading,spacing:10) {
                     switch model.settingsTab {
                     case 1: applications
@@ -188,7 +229,9 @@ struct SettingsBody:View {
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,1).padding(.vertical,2)
             }.flowScroll().id(model.settingsTab).transition(.opacity.combined(with:.offset(y:5)))
-        }.animation(reduce ? nil:.smooth(duration:0.2),value:model.settingsTab)
+        }
+        .frame(minWidth:0,maxWidth:.infinity,alignment:.topLeading)
+        .animation(reduce ? nil:.smooth(duration:0.2),value:model.settingsTab)
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in
             trusted = AXIsProcessTrusted()
             model.refresh()

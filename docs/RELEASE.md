@@ -1,22 +1,29 @@
-# Flow 0.7.0 · первый публичный выпуск
+# Flow 0.7.1 · исправление настроек
 
 **Happ, TG WS Proxy и ZapretMac в одной панели macOS.** Открыл крышку ноутбука, нажал на значок Flow и сразу видишь, куда подключён Telegram, активен ли VPN и почему ZapretMac встал на паузу.
 
-[**Скачать Flow для Mac**](https://github.com/1chosethis/Flow/releases/download/v0.7.0/Flow-0.7.0-macOS-universal.zip) · [SHA-256](https://github.com/1chosethis/Flow/releases/download/v0.7.0/SHA256SUMS.txt) · [Руководство](https://github.com/1chosethis/Flow/blob/v0.7.0/docs/GUIDE.md) · [English](https://github.com/1chosethis/Flow/blob/main/README.en.md)
+[**Скачать Flow для Mac**](https://github.com/1chosethis/Flow/releases/download/v0.7.1/Flow-0.7.1-macOS-universal.zip) · [SHA-256](https://github.com/1chosethis/Flow/releases/download/v0.7.1/SHA256SUMS.txt) · [Руководство](https://github.com/1chosethis/Flow/blob/v0.7.1/docs/GUIDE.md) · [English](https://github.com/1chosethis/Flow/blob/main/README.en.md)
 
 <p align="center">
-<img src="https://raw.githubusercontent.com/1chosethis/Flow/v0.7.0/docs/images/dashboard-ru.png" width="46%" alt="Состояние подключений в Flow">
-<img src="https://raw.githubusercontent.com/1chosethis/Flow/v0.7.0/docs/images/versions-ru.png" width="46%" alt="Настройки и проверка версий">
+<img src="https://raw.githubusercontent.com/1chosethis/Flow/v0.7.1/docs/images/dashboard-ru.png" width="46%" alt="Состояние подключений в Flow">
+<img src="https://raw.githubusercontent.com/1chosethis/Flow/v0.7.1/docs/images/versions-ru.png" width="46%" alt="Настройки и проверка версий">
 </p>
+
+## Что изменилось
+
+- Исправили обрезание правого края настроек. Вкладки теперь делят ширину панели поровну. При переключении и прокрутке «Готово», переключатели запуска и действия на вкладке «Версии» остаются на экране.
+- Добавили проверку архитектур при сборке. У каждого исполняемого компонента внутри Flow должны быть версии для Apple Silicon и Intel.
+
+**Уже установлен Flow 0.7.0?** Открой **Настройки → Версии → Проверить обновления** и нажми **«Обновить»** в строке Flow.
 
 ## Установка
 
-1. Скачай **Flow-0.7.0-macOS-universal.zip** из Assets. Распакуй и перенеси **Flow.app** в «Программы». Один файл для Apple Silicon и Intel, macOS 13 и новее.
+1. Скачай **Flow-0.7.1-macOS-universal.zip** из Assets. Распакуй и перенеси **Flow.app** в «Программы». Один файл для Apple Silicon и Intel, macOS 13 и новее.
 2. Запусти Flow. Панель открывается из строки меню. Повторное нажатие сворачивает её обратно.
 3. Если клиента нет, на месте статуса будет **«Установить»**. Flow скачает TG WS Proxy или ZapretMac из официального релиза, проверит пакет и добавит приложение в панель. Для Happ откроется Mac App Store. После установки вернись в Flow.
 4. Один раз запусти нужные приложения. Для Telegram подтверди прокси, для ZapretMac установи службу из его меню. Свою подписку добавь в Happ. Ненужные строки можно скрыть в настройках.
 
-> Предварительная сборка с локальной подписью, без Developer ID и нотарификации Apple. macOS может заблокировать запуск. Проверь источник и контрольную сумму. Можно [собрать Flow самостоятельно](https://github.com/1chosethis/Flow/blob/v0.7.0/docs/BUILD.md). Для ZapretMac 1.1.2 требуется macOS 14 или новее.
+> Предварительная сборка с локальной подписью, без Developer ID и нотарификации Apple. macOS может заблокировать запуск. Проверь источник и контрольную сумму. Можно [собрать Flow самостоятельно](https://github.com/1chosethis/Flow/blob/v0.7.1/docs/BUILD.md). Для ZapretMac 1.1.2 требуется macOS 14 или новее.
 
 ## Что можно сделать из панели
 

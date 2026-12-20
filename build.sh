@@ -21,9 +21,13 @@ for cpu in arm64 x86_64; do
 done
 binary="$out/Contents/MacOS/Flow"
 xcrun lipo -create .build/Flow-arm64 .build/Flow-x86_64 -output "$binary"
-architectures="$(xcrun lipo -archs "$binary")"
-for cpu in arm64 x86_64; do
-  [[ " $architectures " == *" $cpu "* ]] || { echo "Missing $cpu" >&2; exit 1; }
+# Validate every embedded Mach-O without launching the Intel slice under Rosetta.
+for component in "$out"/Contents/**/*(.); do
+  [[ "$component" == "$binary" || "$(/usr/bin/file -b "$component")" == *Mach-O* ]] || continue
+  architectures="$(xcrun lipo -archs "$component")"
+  for cpu in arm64 x86_64; do
+    [[ " $architectures " == *" $cpu "* ]] || { echo "Missing $cpu in $component" >&2; exit 1; }
+  done
 done
 codesign --force --sign - --identifier local.flow.networkpanel "$out"
 codesign --verify --strict "$out"

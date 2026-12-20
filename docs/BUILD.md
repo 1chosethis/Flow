@@ -32,10 +32,14 @@ codesign --verify --strict --verbose=2 build/Flow.app
 
 ```sh
 cd build
-ditto -c -k --norsrc --keepParent Flow.app Flow-0.7.0-macOS-universal.zip
-shasum -a 256 Flow-0.7.0-macOS-universal.zip > SHA256SUMS.txt
+ditto -c -k --norsrc --keepParent Flow.app Flow-0.7.1-macOS-universal.zip
+shasum -a 256 Flow-0.7.1-macOS-universal.zip > SHA256SUMS.txt
 shasum -a 256 -c SHA256SUMS.txt
 ```
+
+## Проверка архитектуры
+
+С версии 0.7.1 скрипт сборки проверяет обе архитектуры у всех файлов Mach-O в пакете. Для проверки состава файла достаточно команды `xcrun lipo -archs build/Flow.app/Contents/MacOS/Flow`. Она не запускает Intel-версию через Rosetta. При проверке интерфейса пройди все четыре вкладки настроек в обоих направлениях и прокрути каждую до конца. Справа от кнопки «Готово» и карточек должен сохраняться отступ.
 
 ## Проверенная конфигурация 0.7.0
 
