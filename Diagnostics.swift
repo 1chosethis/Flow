@@ -165,7 +165,8 @@ func checkTG(_ r:Reading) -> Report {
     return TGPath.observe(port:port,pool:Int(draft.pool) ?? 0).report(r)
 }
 
-func checkZap(_ r:Reading) -> Report {
+// A nil result means local checks passed. Only a manual check may contact websites.
+func zapLocalFailure(_ r:Reading) -> Report? {
     if r.state == .paused { return Report(r,.inactive,L("Пауза при активном VPN", "Paused while VPN is active"),[Evidence(L("Маршрут", "Route"),L("Через VPN", "Via VPN"),nil),Evidence("ZapretMac",L("На паузе", "Paused"),nil)],[L("Это штатно. Чтобы проверить именно ZapretMac, отключи VPN в его клиенте, дождись запуска службы и повтори проверку.", "This is expected. To test ZapretMac, disconnect the VPN in its client, wait for the service to start, then retry.")]) }
     if r.observation == .missingService || r.observation == .noRoute {
         let h = helpFor(.zap,r)
@@ -187,6 +188,12 @@ func checkZap(_ r:Reading) -> Report {
         let h = helpFor(.zap,r)
         return Report(r,.failed,h.fact,[Evidence(L("Служба", "Service"),r.label,false),Evidence(L("Стратегия", "Strategy"),name,nil)],h.steps)
     }
+    return nil
+}
+func checkZap(_ r:Reading) -> Report {
+    if let issue = zapLocalFailure(r) { return issue }
+    let cfg = ZapSettings()
+    let name = strategies.first{$0[0] == cfg.strategy}?[1] ?? cfg.strategy
     let (a,whyA) = WebProbe.discord.run()
     let (b,whyB) = WebProbe.youtube.run()
     let rows = [Evidence(L("Интерфейс", "Interface"),"utun50"),Evidence(L("Стратегия", "Strategy"),name,nil),a,b]

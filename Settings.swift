@@ -50,7 +50,8 @@ extension Service {
         return URL(fileURLWithPath:path)
     }
     func matches(_ url:URL) -> Bool {
-        guard url.pathExtension.lowercased() == "app",
+        guard !url.pathComponents.contains(where: { $0 == ".Trash" || $0 == ".Trashes" || $0.hasPrefix(".flow-update-") || $0.hasPrefix("flow-mount-") }),
+              url.pathExtension.lowercased() == "app",
               let bundle = Bundle(url:url), bundle.bundleIdentifier == id,
               let exe = bundle.executableURL else { return false }
         return fm.isExecutableFile(atPath:exe.path)
@@ -62,6 +63,7 @@ extension Model {
     func include(_ service:Service, _ on:Bool) {
         var ids = hidden
         if on { ids.remove(service.id) } else { ids.insert(service.id) }
+        chat.clear()
         hidden = ids
         clearChecks()
         refresh()
@@ -77,6 +79,7 @@ extension Model {
             UserDefaults.standard.removeObject(forKey:service.locationKey)
         }
         clearChecks()
+        chat.clear()
         locationsChanged += 1
         refresh()
     }
@@ -98,6 +101,7 @@ extension Model {
         guard !busy, !editing else { return }
         helpService = nil
         page = nil
+        chatting = false
         settingsTab = tab
         preferences = true
         refresh()
@@ -172,12 +176,14 @@ struct SettingsBody:View {
                 Text(L("Запуск", "Startup")).tag(0)
                 Text(L("Приложения", "Apps")).tag(1)
                 Text(L("Доступ", "Access")).tag(2)
+                Text(L("Версии", "Updates")).tag(3)
             }.labelsHidden().pickerStyle(.segmented).controlSize(.large).frame(maxWidth:.infinity)
             ScrollView {
                 VStack(alignment:.leading,spacing:10) {
                     switch model.settingsTab {
                     case 1: applications
                     case 2: access
+                    case 3: UpdatesPane(model:model)
                     default: general
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,1).padding(.vertical,2)
@@ -212,7 +218,7 @@ struct SettingsBody:View {
                     }.labelsHidden().fixedSize()
                 }.padding(.horizontal,12).frame(height:35)
             }
-            Text(L("Flow обновляет статусы, пока открыта панель. Запросы к сайтам выполняются только по кнопке «Проверить».", "Flow refreshes local status while the panel is open. Only a manual check contacts websites.")).font(.caption).foregroundStyle(.secondary).padding(.horizontal,4)
+            Text(L("Flow обновляет статусы, пока открыта панель. Проверка сайтов и новых версий запускается вручную.", "Flow refreshes local status while the panel is open. Website and version checks are manual.")).font(.caption).foregroundStyle(.secondary).padding(.horizontal,4)
         }
     }
     var applications:some View {
@@ -229,8 +235,8 @@ struct SettingsBody:View {
     func appRow(_ service:Service) -> some View {
         let url = service.url
         let selected = service.customLocation
-        let version = url.flatMap{ Bundle(url:$0)?.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String } ?? ""
-        let found = selected == nil ? L("Автопоиск", "Automatic") : L("Выбрано вручную", "Selected manually")
+        let version = model.versions[Product(service)]?.current ?? (service == .tg ? "" : url.flatMap{ Product.metadata($0)?["CFBundleShortVersionString"] as? String } ?? "")
+        let found = selected == nil || selected != url ? L("Автопоиск", "Automatic") : L("Выбрано вручную", "Selected manually")
         let status = url == nil ? (selected == nil ? L("Не найдено", "Not found") : L("Файл перемещён", "File moved")) : [found,version].filter{!$0.isEmpty}.joined(separator:" · ")
         return HStack(spacing:10) {
             ServiceIcon(service:service).frame(width:27,height:27)

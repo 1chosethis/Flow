@@ -27,9 +27,17 @@ final class Delegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(sleeping),name:NSWorkspace.willSleepNotification,object:nil)
         if preview {
             window.appearance = NSAppearance(named:CommandLine.arguments.contains("--light") ? .aqua : .darkAqua)
+            if CommandLine.arguments.contains("--english") { FlowLanguage.effective = .en }
             model.values = readings()
+            if CommandLine.arguments.contains("--missing") {
+                model.values = Dictionary(uniqueKeysWithValues:Service.allCases.map{ ($0,withAvailability($0,Reading(.down,"",""),installed:false)) })
+            }
             model.date = Date()
-            snapshot(0)
+            if CommandLine.arguments.contains("--chat-preview") {
+                model.chatting = true
+                model.chat.ask(model,text:L("Почему Запрет на паузе?", "Why is ZapretMac paused?"))
+                snapshot(0)
+            } else { snapshot(0) }
             return
         }
         item = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
@@ -80,6 +88,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
         model.showPreferences()
     }
     @objc func sleeping() {
+        model.chat.clear()
+        model.chatting = false
         wakeTask?.cancel()
         model.clearChecks()
         motionID += 1
@@ -119,7 +129,20 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool { false }
     func snapshot(_ index:Int) {
-        let pages: [Service?] = [nil,.vpn,.tg,.zap,nil,nil,nil]
+        if CommandLine.arguments.contains("--chat-preview") {
+            if index == 1 {
+                precondition(model.chat.turns.last?.answer?.target == .zap)
+                model.chat.ask(model,text:L("Проверь Telegram", "Check Telegram"))
+            } else if index == 2 {
+                precondition(model.chat.turns.last?.answer?.target == .tg)
+                sleeping()
+                precondition(!model.chatting && model.chat.turns.isEmpty)
+                print("Chat and sleep simulation passed")
+                NSApp.terminate(nil)
+                return
+            }
+        }
+        let pages: [Service?] = [nil,.vpn,.tg,.zap,nil,nil,nil,nil]
         guard index < pages.count else {
             guard CommandLine.arguments.contains("--test-wake"), model.wake else { NSApp.terminate(nil); return }
             window.orderOut(nil)
@@ -132,10 +155,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
             }
             return
         }
-        model.page = pages[index]
+        model.page = model.chatting ? nil : pages[index]
         model.preferences = index >= 4
         model.settingsTab = max(0,index-4)
-        DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
+        DispatchQueue.main.asyncAfter(deadline:.now()+(self.model.chatting ? 1.7 : 0.45)) {
             let view = self.window.contentView!
             view.layoutSubtreeIfNeeded()
             if let rep = view.bitmapImageRepForCachingDisplay(in:view.bounds) {
@@ -250,6 +273,8 @@ func test() throws {
         precondition(row.pass == false && fix?.isEmpty == false)
     }
 
+    try testAssistant()
+    try testDistribution()
     print("OK")
 }
 if CommandLine.arguments.contains("--check") { try test() }

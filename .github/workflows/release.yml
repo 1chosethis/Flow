@@ -1,0 +1,62 @@
+name: Flow for macOS
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flow-release
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: github.repository == '1chosethis/Flow' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release Flow '))
+    runs-on: macos-26
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Fetch the exact public commit
+        run: |
+          set -euo pipefail
+          git init -q
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Build, verify both architectures and run checks
+        run: |
+          set -euo pipefail
+          xcrun swiftc --version
+          xcrun --show-sdk-version
+          zsh build.sh
+          cd build
+          codesign --verify --strict --verbose=2 Flow.app
+          xcrun lipo -archs Flow.app/Contents/MacOS/Flow
+          Flow.app/Contents/MacOS/Flow --check
+      - name: Package and verify
+        run: |
+          set -euo pipefail
+          version=$(plutil -extract CFBundleShortVersionString raw -o - Info.plist)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          grep -Fq "Flow $version" docs/RELEASE.md
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          cd build
+          file="Flow-$version-macOS-universal.zip"
+          ditto -c -k --norsrc --keepParent Flow.app "$file"
+          shasum -a 256 "$file" > SHA256SUMS.txt
+          shasum -a 256 -c SHA256SUMS.txt
+          ditto -xk "$file" test-unpacked
+          codesign --verify --strict test-unpacked/Flow.app
+          test-unpacked/Flow.app/Contents/MacOS/Flow --check
+      - name: Publish a new prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "v$VERSION" "build/Flow-$VERSION-macOS-universal.zip" build/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "Flow $VERSION · macOS Universal" \
+            --notes-file docs/RELEASE.md --prerelease

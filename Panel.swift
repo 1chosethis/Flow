@@ -6,6 +6,12 @@ final class HelpPresenter: ObservableObject {
     @Published var service: Service?
 }
 final class Model: ObservableObject {
+    @Published var versions = [Product:VersionReport]()
+    @Published var versionErrors = [Product:String]()
+    @Published var checkingVersions = Set<Product>()
+    @Published var installing:Product?
+    let chat = SupportChat()
+    @Published var chatting = false
     @Published var testing = Set<Service>()
     @Published var reports = [Service:Report]()
     @Published var language = FlowLanguage.saved {
@@ -18,6 +24,7 @@ final class Model: ObservableObject {
         let resolved = FlowLanguage.resolve(language,preferred:Locale.preferredLanguages)
         guard FlowLanguage.effective != resolved else { return }
         FlowLanguage.effective = resolved
+        chat.clear()
         helpService = nil
         clearChecks()
         values = [:]
@@ -226,7 +233,9 @@ struct Panel: View {
     var body: some View {
         VStack(alignment:.leading,spacing:11) {
             ZStack(alignment:.topLeading) {
-                if let page = model.page {
+                if model.chatting {
+                    ChatPane(model:model,chat:model.chat).transition(.offset(y:18).combined(with:.opacity))
+                } else if let page = model.page {
                     VStack(spacing:11) {
                         HStack(spacing:9) {
                             Button { model.page = nil } label: {
@@ -262,6 +271,8 @@ struct Panel: View {
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
             .animation(reduce ? nil:.smooth(duration:0.24),value:model.page)
+            .animation(reduce ? nil:.smooth(duration:0.22),value:model.chatting)
+            if !model.chatting {
             HStack {
                 if model.busy { ProgressView().controlSize(.small); Text(L("Выполняю…", "Working…")) }
                 else if model.preferences { Text("Flow \(Preferences.version)  ·  \(Preferences.hardware)") }
@@ -273,6 +284,7 @@ struct Panel: View {
                 Spacer()
                 Button(L("Выйти из Flow", "Quit Flow")) { NSApp.terminate(nil) }.buttonStyle(PressStyle()).disabled(model.busy)
             }.font(.system(size:11.5)).foregroundStyle(.secondary)
+            }
         }.padding(.horizontal,17).padding(.top,15).padding(.bottom,14)
         .frame(width:panelSize.width,height:panelSize.height,alignment:.topLeading)
         .background { LensSurface() }
@@ -282,7 +294,7 @@ struct Panel: View {
         .alert("Flow",isPresented:Binding(get:{model.note != nil},set:{if !$0 { model.note = nil }})) { Button(L("Понятно", "OK")) { model.note = nil } } message: { Text(model.note ?? "") }
     }
     var overview: some View {
-        VStack(alignment:.leading,spacing:11) {
+        VStack(alignment:.leading,spacing:9) {
             Card {
                 if model.visibleServices.isEmpty {
                     VStack(spacing:9) {
@@ -302,20 +314,22 @@ struct Panel: View {
                                     Text(service.subtitle).font(.system(size:12)).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                            }.padding(.leading,13).frame(height:56).contentShape(Rectangle())
+                            }.padding(.leading,13).frame(height:53).contentShape(Rectangle())
                         }.buttonStyle(PressStyle())
-                        StatusButton(model:model,service:service)
+                        if model.values[service]?.observation == .notInstalled {
+                            InstallButton(model:model,product:Product(service))
+                        } else { StatusButton(model:model,service:service) }
                         Button { select(service) } label: {
                             Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-                                .frame(width:29,height:56).contentShape(Rectangle())
+                                .frame(width:29,height:53).contentShape(Rectangle())
                         }.buttonStyle(PressStyle()).accessibilityLabel(L("Настройки \(service.rawValue)", "\(service.rawValue) settings"))
                     }.background(hovered == service ? accent.opacity(0.06) : .clear)
                     .animation(reduce ? nil:.easeOut(duration:0.16),value:hovered)
                     .onHover { hovered = $0 ? service : nil }
                 }
             }.clipShape(RoundedRectangle(cornerRadius:18,style:.continuous))
-            Text(L("Автозапуск", "Startup")).font(.system(size:14,weight:.semibold)).padding(.leading,3)
             LoginOptions(model:model,full:false)
+            AskBar(chat:model.chat,model:model)
         }
     }
     func select(_ service:Service) {

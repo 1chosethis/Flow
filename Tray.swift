@@ -188,6 +188,7 @@ extension Delegate {
         panel.dismissPanel = { [weak self] in
             guard let self else { return }
             if self.model.helpService != nil { self.model.helpService = nil }
+            else if self.model.chatting { self.model.chatting = false }
             else if self.model.preferences { self.model.preferences = false }
             else { self.hide() }
         }

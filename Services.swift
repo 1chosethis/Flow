@@ -16,7 +16,7 @@ enum Service: String, CaseIterable {
     var symbol: String { switch self { case .vpn: return "lock.shield.fill"; case .tg: return "paperplane.fill"; case .zap: return "bolt.fill" } }
     var subtitle: String { switch self { case .vpn: return L("VPN по подписке", "Subscription VPN"); case .tg: return "Telegram"; case .zap: return L("Discord и YouTube", "Discord and YouTube") } }
     var url: URL? {
-        if let customLocation { return matches(customLocation) ? customLocation:nil }
+        if let customLocation, matches(customLocation) { return customLocation }
         if let running = NSRunningApplication.runningApplications(withBundleIdentifier:id).compactMap({$0.bundleURL}).first(where:matches) { return running }
         let paths = ["/Applications/","\(home.path)/Applications/","\(home.path)/Downloads/"].map { URL(fileURLWithPath: $0 + rawValue + ".app") }
         if let url = paths.first(where:matches) { return url }

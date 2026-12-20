@@ -9,14 +9,24 @@ Flow brings Happ, TG WS Proxy and ZapretMac together in the macOS menu bar. Clic
   <img src="docs/images/startup-en.png" width="46%" alt="Flow startup and language settings">
 </p>
 
+## Local assistant
+
+Type “Why is Telegram not connecting?” or “Why is ZapretMac paused?” in the main panel and press Return. A small built-in neural classifier recognizes troubleshooting topics in Russian and English. Flow combines local checks with written guidance. The assistant covers TG WS Proxy and ZapretMac only and may misunderstand unusual questions. It runs offline without Gemma or LM Studio. Only a manual Check can trigger a website probe.
+
+The conversation stays in memory for up to eight exchanges. Clear it with the trash button. Sleep also clears it. Keep keys and subscription links out of chat.
+
+<img src="docs/images/chat-en.png" width="426" alt="Flow explains why ZapretMac is paused">
+
 ## Getting started
 
-The 0.5.0 prerelease targets macOS 13 or later on Apple Silicon and Intel. Tested on Apple Silicon running macOS 27.2.1, including the Intel executable under Rosetta. Testing on physical Intel hardware and macOS 13 is pending.
+The 0.7.0 prerelease targets macOS 13 or later on Apple Silicon and Intel. Tested on Apple Silicon running macOS 27.2.1, including the Intel executable under Rosetta. Testing on physical Intel hardware and macOS 13 is pending.
 
-1. Install and configure the clients you use. Flow does not include a VPN subscription, proxy server or system service.
-2. Build with `zsh build.sh` using Swift 6.2+ and the macOS 26+ SDK with both architectures. Run `build/Flow.app/Contents/MacOS/Flow --check`. Alternatively, if published, download `Flow-0.5.0-macOS-universal.zip` from Releases and extract it into Applications.
+1. [Download the universal ZIP](https://github.com/1chosethis/Flow/releases/download/v0.7.0/Flow-0.7.0-macOS-universal.zip), extract it into Applications and open Flow. To build locally, run `zsh build.sh` and then `build/Flow.app/Contents/MacOS/Flow --check` with Swift 6.2+ and the macOS 26+ SDK.
+2. Click **Install** next to a missing client. Flow installs [TG WS Proxy](https://github.com/Flowseal/tg-ws-proxy) and [ZapretMac](https://github.com/Flowseal/zapret-mac-discord-youtube) from official releases and opens the [Mac App Store](https://apps.apple.com/app/id6504287215?platform=mac) for Happ. Open each client once to complete setup. ZapretMac 1.1.2 requires macOS 14+. Bring your own subscription for Happ.
 3. Open Flow from the menu bar. Click the blue logo or press `⌘,` in the panel. Use **Apps** to hide unused clients or choose an installed application. Choose **Startup → Flow language** for English, Russian or Match macOS. Other system languages default to English.
 4. Click **Check** to test visible services. Click a red result for details, recovery steps and a retry button.
+
+5. Go to **Settings → Updates** to check GitHub and Apple for new versions. Flow includes prereleases and restarts after a confirmed update. Quit external clients before replacing them. Happ updates through the App Store.
 
 The prerelease is ad hoc signed and has no Developer ID signature or Apple notarization. [macOS may block downloaded builds](https://support.apple.com/en-us/102445). Verify the source before use. Keep macOS protections enabled.
 
@@ -31,3 +41,5 @@ Flow only contacts those sites on a manual check. Local status refreshes do not 
 ## Project history
 
 Flow was created while testing **Astra 6/3**. The project started on December 19, 2026 at 19:39 Moscow time. The first app was built at 19:51. The bilingual universal build was completed on December 20 at 00:08. Local file timestamps span **4 hours and 29 minutes including breaks**.
+
+Thanks to [Flowseal](https://github.com/Flowseal) for the two projects that inspired Flow. Flow is independently maintained.
