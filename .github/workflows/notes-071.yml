@@ -1,0 +1,31 @@
+name: Refresh Flow 0.7.1 release notes
+on:
+  push:
+    branches: [main]
+    paths: [docs/RELEASE.md]
+permissions:
+  contents: write
+jobs:
+  notes:
+    if: github.repository == '1chosethis/Flow' && github.event.before == '2bb95c1fa250ab36f99cf41d539908694f038e92'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Update only the existing release body
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          gh api "$api/releases/490043850" > original.json
+          gh api -H 'Accept: application/vnd.github.raw+json' "$api/contents/docs/RELEASE.md?ref=$GITHUB_SHA" > notes.md
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          previous = json.loads(pathlib.Path('original.json').read_text())
+          assert previous['tag_name'] == 'v0.7.1' and previous['prerelease']
+          assert hashlib.sha256(previous['body'].encode()).hexdigest() == '910790a5889400c44a40b8f8a4cf914722fed165373dd0b729b3795bd716d642'
+          body = pathlib.Path('notes.md').read_bytes()
+          assert hashlib.sha256(body).hexdigest() == '024d4af929c5cdfa6b8d59db6c838d18a1af61266ce963dbc4a56fef30857003'
+          pathlib.Path('patch.json').write_text(json.dumps({'body': body.decode()}))
+          PY
+          gh api --method PATCH "$api/releases/490043850" --input patch.json --jq .html_url

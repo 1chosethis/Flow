@@ -28,7 +28,18 @@ The 0.7.1 prerelease targets macOS 13 or later on Apple Silicon and Intel. Teste
 
 5. Go to **Settings → Updates** to check GitHub and Apple for new versions. Flow includes prereleases and restarts after a confirmed update. Quit external clients before replacing them. Happ updates through the App Store.
 
-The prerelease is ad hoc signed and has no Developer ID signature or Apple notarization. [macOS may block downloaded builds](https://support.apple.com/en-us/102445). Verify the source before use. Keep macOS protections enabled.
+### If macOS blocks Flow
+
+Use these steps only if **Apple can’t verify Flow** or macOS can’t identify the developer. This build has an ad hoc signature and lacks Developer ID signing and Apple notarization. Proceed only if you trust the [download source](https://github.com/1chosethis/Flow/releases) and have verified the ZIP. To check the file in Downloads, run `shasum -a 256 ~/Downloads/Flow-0.7.1-macOS-universal.zip` in Terminal. Compare the result with [SHA256SUMS.txt](https://github.com/1chosethis/Flow/releases/download/v0.7.1/SHA256SUMS.txt). Stop if the hashes differ.
+
+1. Unzip the download, move **Flow.app** to **Applications** and double-click it. Click **Done** in the alert.
+2. Open **Apple menu → System Settings → Privacy & Security** and scroll down to **Security**.
+3. Find the message naming **Flow**. Click **Open**, then **Open Anyway**. Some macOS versions show **Open Anyway** immediately. Confirm the prompt and enter your Mac login password if requested.
+4. Click the three-dot Flow icon in the menu bar at the top of the screen. macOS remembers the exception for this copy.
+
+**No button?** It’s available for [about an hour after a launch attempt](https://support.apple.com/en-us/guide/mac-help/mh40616/mac). Try opening Flow again, then return to settings. On a managed Mac, contact your administrator if opening apps is restricted.
+
+> **If macOS says Flow is damaged or will harm your Mac, don’t open it.** [Compare Apple’s warnings](https://support.apple.com/en-us/102445). Keep macOS protections enabled.
 
 ## What gets checked
 
