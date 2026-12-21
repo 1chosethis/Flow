@@ -261,7 +261,7 @@ struct SettingsBody:View {
                     }.labelsHidden().fixedSize()
                 }.padding(.horizontal,12).frame(height:35)
             }
-            Text(L("Flow обновляет статусы, пока открыта панель. Проверка сайтов и новых версий запускается вручную.", "Flow refreshes local status while the panel is open. Website and version checks are manual.")).font(.caption).foregroundStyle(.secondary).padding(.horizontal,4)
+            Text(L("Flow обновляет статусы, пока открыта панель. Проверка сайтов запускается вручную.", "Flow refreshes local status while the panel is open. Website checks are manual.")).font(.caption).foregroundStyle(.secondary).padding(.horizontal,4)
         }
     }
     var applications:some View {

@@ -65,6 +65,11 @@ struct SupportDialogue {
                 !words.isDisjoint(with:["напиши","напишешь","написать","создай","сделай","сгенерируй","write","create","make","generate","build"]))
             || short.contains("hello world")
         let unrelated = !words.isDisjoint(with:["погода","погоду","погоды","анекдот","шутку","стих","стихи","рецепт","музыку","песню","weather","poem","joke","recipe","song"])
+        if !coding && !unrelated, let article = Article.match(text,previous:previous?.service) {
+            previous = SupportQuery(service:article.service,intent:article.intent)
+            detours = 0
+            return .reply(SupportAnswer(title:L("Справка · ","Guide · ") + article.service.rawValue,steps:article.steps,target:article.service))
+        }
         if !coding && !unrelated, let query = SupportQuery.resolve(text,previous:previous,net:net) {
             previous = query
             detours = 0
@@ -227,6 +232,14 @@ struct SupportAnswer {
 func testAssistant() throws {
     guard let url = Bundle.main.url(forResource:"Assistant",withExtension:"plist") else { throw CocoaError(.fileNoSuchFile) }
     let net = try IntentNet.load(url)
+    for article in Article.allCases {
+        precondition(!article.steps.isEmpty && Article.match(article.title,previous:nil) == article)
+    }
+    precondition(Article.match("что значит слушает порт",previous:nil) == .listening)
+    precondition(Article.match("а после смены ключа?",previous:.tg) == .credentials)
+    precondition(Article.match("как выбрать стратегию запрета",previous:nil) == .strategy)
+    precondition(Article.match("что такое ipset",previous:nil) == .ipset)
+    precondition(Article.match("проблема с интернетом без VPN",previous:nil) == nil)
     let samples:[(String,Service,Intent)] = [
         ("Телега висит",.tg,.status),("почему не грузит фото в телеграме",.tg,.media),
         ("где сменить порт тг вс?",.tg,.port),("What's wrong with my Telegram connection?",.tg,.status),

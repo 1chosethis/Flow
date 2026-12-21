@@ -242,6 +242,12 @@ func testDistribution() throws {
     let data = try JSONSerialization.data(withJSONObject:[entry("1.0.0"),entry("1.2.0",preview:true),entry("1.3.0",draft:true)])
     let chosen = try Release.parse(data,for:.flow)
     precondition(chosen.preview && chosen.version == "1.2.0")
+    let report = VersionReport(path:Product.flow.installed,current:"1.0.0",release:chosen)
+    precondition(report.flowUpdate(running:"1.1.9")?.version == "1.2.0")
+    for current in ["1.2.0","1.2","1.10.0","—"] {
+        precondition(report.flowUpdate(running:current) == nil)
+    }
+    precondition(VersionReport(path:nil,current:nil,release:chosen).flowUpdate(running:"1.0.0") == nil)
     try chosen.validate(fixture)
     precondition((try? chosen.validate(Data("fake".utf8))) == nil)
     let other = String(decoding:data,as:UTF8.self).replacingOccurrences(of:"1chosethis",with:"someone")

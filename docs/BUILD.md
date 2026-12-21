@@ -32,8 +32,8 @@ codesign --verify --strict --verbose=2 build/Flow.app
 
 ```sh
 cd build
-ditto -c -k --norsrc --keepParent Flow.app Flow-0.7.3-macOS-universal.zip
-shasum -a 256 Flow-0.7.3-macOS-universal.zip > SHA256SUMS.txt
+ditto -c -k --norsrc --keepParent Flow.app Flow-0.8.2-macOS-universal.zip
+shasum -a 256 Flow-0.8.2-macOS-universal.zip > SHA256SUMS.txt
 shasum -a 256 -c SHA256SUMS.txt
 ```
 
@@ -49,4 +49,4 @@ shasum -a 256 -c SHA256SUMS.txt
 
 ## Публикация
 
-В репозитории 1chosethis/Flow предварительный выпуск запускается вручную через Actions или при отправке в main коммита с заголовком, начинающимся с `Release Flow `. Для стабильного выпуска с отметкой Latest используй заголовок вида `Release Flow stable 0.7.3 for macOS` при отправке в main. Ручной запуск всегда создаёт предварительный выпуск. До отправки обнови Info.plist, CHANGELOG, ссылки и docs/RELEASE.md. Номер версии должен быть новым. GitHub Actions собирает архив из конкретного коммита, проверяет подпись и тесты до и после упаковки, создаёт тег и выпуск с ZIP и SHA256SUMS.txt. Проверяй контрольную сумму из того же выпуска, что и загруженный файл. Локальная сборка может отличаться от сборки на GitHub.
+В репозитории 1chosethis/Flow предварительный выпуск запускается вручную через Actions или при отправке в main коммита с заголовком, начинающимся с `Release Flow `. Для стабильного выпуска с отметкой Latest используй заголовок вида `Release Flow stable 0.8.2 for macOS` при отправке в main. Ручной запуск всегда создаёт предварительный выпуск. До отправки обнови Info.plist, CHANGELOG, ссылки и docs/RELEASE.md. Номер версии должен быть новым. GitHub Actions собирает архив из конкретного коммита, проверяет подпись и тесты до и после упаковки, создаёт тег и выпуск с ZIP и SHA256SUMS.txt. Проверяй контрольную сумму из того же выпуска, что и загруженный файл. Локальная сборка может отличаться от сборки на GitHub.

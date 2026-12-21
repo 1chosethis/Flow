@@ -58,6 +58,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             }
         }
         installMenu()
+        Task { @MainActor in model.pollFlow() }
         NotificationCenter.default.addObserver(self,selector:#selector(localeChanged),name:NSLocale.currentLocaleDidChangeNotification,object:nil)
         if model.showOnLaunch {
             DispatchQueue.main.asyncAfter(deadline:.now()+0.18) { self.firstShow() }
@@ -158,6 +159,22 @@ final class Delegate: NSObject, NSApplicationDelegate {
         model.page = model.chatting ? nil : pages[index]
         model.preferences = index >= 4
         model.settingsTab = max(0,index-4)
+        if CommandLine.arguments.contains("--update-preview") {
+            if index == 0 {
+                precondition(model.flowUpdate == nil)
+                let parts = Preferences.version.split(separator:".").compactMap { Int($0) }
+                let nextVersion = "\(parts[0]).\(parts[1]).\(parts[2]+1)"
+                let release = Release(version:nextVersion,url:Product.flow.homepage,digest:"",size:0)
+                model.versions[.flow] = VersionReport(path:Product.flow.installed,current:Preferences.version,release:release)
+                precondition(model.flowUpdate != nil)
+            } else if index == 1 {
+                model.showPreferences(tab:3)
+                precondition(model.settingsTab == 3 && model.preferences)
+            } else {
+                NSApp.terminate(nil)
+                return
+            }
+        }
         DispatchQueue.main.asyncAfter(deadline:.now()+(self.model.chatting ? 1.7 : 0.45)) {
             let view = self.window.contentView!
             view.layoutSubtreeIfNeeded()

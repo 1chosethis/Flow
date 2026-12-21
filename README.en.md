@@ -11,6 +11,8 @@ Flow brings Happ, TG WS Proxy and ZapretMac together in the macOS menu bar. Clic
 
 ## Local assistant
 
+In 0.8.2, click the **book icon** in chat to browse 14 offline topics for TG WS Proxy and ZapretMac. Click Check separately to run diagnostics.
+
 Type “Why is Telegram not connecting?” or “Why is ZapretMac paused?” in the main panel and press Return. A small built-in neural classifier recognizes troubleshooting topics in Russian and English. Flow combines local checks with written guidance. The assistant covers TG WS Proxy and ZapretMac only and may misunderstand unusual questions. It runs offline without Gemma or LM Studio. Only a manual Check can trigger a website probe.
 
 The conversation stays in memory for up to eight exchanges. Clear it with the trash button. Sleep also clears it. Keep keys and subscription links out of chat.
@@ -19,18 +21,18 @@ The conversation stays in memory for up to eight exchanges. Clear it with the tr
 
 ## Getting started
 
-**Flow 0.7.3** targets macOS 13 or later on Apple Silicon and Intel. Tested on Apple Silicon running macOS 27.2.1. The build checks that every bundled Mach-O file includes arm64 and x86_64. Testing on physical Intel hardware and macOS 13 is pending.
+**Flow 0.8.2** targets macOS 13 or later on Apple Silicon and Intel. Tested on Apple Silicon running macOS 27.2.1. The build checks that every bundled Mach-O file includes arm64 and x86_64. Testing on physical Intel hardware and macOS 13 is pending.
 
-1. [Download the universal ZIP](https://github.com/1chosethis/Flow/releases/download/v0.7.3/Flow-0.7.3-macOS-universal.zip), extract it into Applications and open Flow. To build locally, run `zsh build.sh` and then `build/Flow.app/Contents/MacOS/Flow --check` with Swift 6.2+ and the macOS 26+ SDK.
+1. [Download the universal ZIP](https://github.com/1chosethis/Flow/releases/download/v0.8.2/Flow-0.8.2-macOS-universal.zip), extract it into Applications and open Flow. To build locally, run `zsh build.sh` and then `build/Flow.app/Contents/MacOS/Flow --check` with Swift 6.2+ and the macOS 26+ SDK.
 2. Click **Install** next to a missing client. Flow installs [TG WS Proxy](https://github.com/Flowseal/tg-ws-proxy) and [ZapretMac](https://github.com/Flowseal/zapret-mac-discord-youtube) from official releases and lets you choose the [Mac App Store](https://apps.apple.com/app/id6504287215?platform=mac) or [GitHub](https://github.com/Happ-proxy/happ-desktop/releases/latest) for Happ. Open each client once to complete setup. ZapretMac 1.1.2 requires macOS 14+. Bring your own subscription for Happ.
 3. Open Flow from the menu bar. Click the blue logo or press `⌘,` in the panel. Use **Apps** to hide unused clients or choose an installed application. Choose **Startup → Flow language** for English, Russian or Match macOS. Other system languages default to English.
 4. Click **Check** to test visible services. Click a red result for details, recovery steps and a retry button.
 
-5. Go to **Settings → Updates** to check GitHub and Apple for new versions. Flow includes prereleases and restarts after a confirmed update. Quit external clients before replacing them. Happ updates through the App Store.
+5. Starting with 0.8.2, Flow checks GitHub for its own releases at launch and hourly. A **blue down arrow** appears at the top right when a newer build is available. Hover for its version or click to open Updates. On older builds, or to check all apps, go to **Settings → Updates → Check for updates**. Flow includes prereleases and restarts after a confirmed update. Quit external clients before replacing them. Happ updates through the App Store.
 
 ### If macOS blocks Flow
 
-Use these steps only if **Apple can’t verify Flow** or macOS can’t identify the developer. This build has an ad hoc signature and lacks Developer ID signing and Apple notarization. Proceed only if you trust the [download source](https://github.com/1chosethis/Flow/releases) and have verified the ZIP. To check the file in Downloads, run `shasum -a 256 ~/Downloads/Flow-0.7.3-macOS-universal.zip` in Terminal. Compare the result with [SHA256SUMS.txt](https://github.com/1chosethis/Flow/releases/download/v0.7.3/SHA256SUMS.txt). Stop if the hashes differ.
+Use these steps only if **Apple can’t verify Flow** or macOS can’t identify the developer. This build has an ad hoc signature and lacks Developer ID signing and Apple notarization. Proceed only if you trust the [download source](https://github.com/1chosethis/Flow/releases) and have verified the ZIP. To check the file in Downloads, run `shasum -a 256 ~/Downloads/Flow-0.8.2-macOS-universal.zip` in Terminal. Compare the result with [SHA256SUMS.txt](https://github.com/1chosethis/Flow/releases/download/v0.8.2/SHA256SUMS.txt). Stop if the hashes differ.
 
 1. Unzip the download, move **Flow.app** to **Applications** and double-click it. Click **Done** in the alert.
 2. Open **Apple menu → System Settings → Privacy & Security** and scroll down to **Security**.

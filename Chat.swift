@@ -20,7 +20,7 @@ final class SupportChat:ObservableObject {
         guard !input.isEmpty, !waiting, !model.busy else { return }
         model.chatting = true
         draft = ""
-        let privateData = input.range(of:"(?i)(://|t[.]me/|secret=|[a-f0-9]{32,})",options:.regularExpression) != nil
+        let privateData = input.range(of:"(?i)(://|t[.]me/|(?:secret|token|password|ключ|пароль) *[:=]|[a-f0-9]{32,})",options:.regularExpression) != nil
         let turn = Turn(question:privateData ? L("Ссылка или ключ скрыты","Link or key hidden") : input)
         turns = Array(turns.suffix(7)) + [turn]
         if privateData {
@@ -36,7 +36,9 @@ final class SupportChat:ObservableObject {
             if let url = Bundle.main.url(forResource:"Assistant",withExtension:"plist"),
                let net = try? IntentNet.load(url) {
                 switch next.route(input,net:net) {
-                case .reply(let reply): answer = reply
+                case .reply(var reply):
+                    if let s = reply.target, !visible.contains(s) { reply.settings = true }
+                    answer = reply
                 case .check(let q):
                     if visible.contains(q.service) {
                         answer = SupportAnswer.inspect(q,recent:reports[q.service],includeVPN:visible.contains(.vpn))
@@ -108,6 +110,18 @@ struct ChatPane:View {
                     Text(L("Локально на этом Mac","On this Mac")).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
+                Menu {
+                    ForEach([Service.tg,.zap],id:\.self) { service in
+                        Menu(service.rawValue) {
+                            ForEach(Article.allCases.filter { $0.service == service },id:\.self) { article in
+                                Button(article.title) { chat.ask(model,text:article.title) }
+                            }
+                        }
+                    }
+                } label:{ Image(systemName:"book").font(.title3) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .disabled(chat.waiting || model.busy).help(L("База знаний","Knowledge base"))
+                .accessibilityLabel(L("База знаний","Knowledge base"))
                 Button { chat.clear() } label:{
                     Image(systemName:"trash").frame(width:30,height:30).contentShape(Rectangle())
                 }.buttonStyle(PressStyle()).disabled(chat.turns.isEmpty && chat.draft.isEmpty).help(L("Очистить чат","Clear chat"))

@@ -9,6 +9,8 @@ final class Model: ObservableObject {
     @Published var versions = [Product:VersionReport]()
     @Published var versionErrors = [Product:String]()
     @Published var checkingVersions = Set<Product>()
+    var flowPoll:Task<Void,Never>?
+    var flowTimer:Timer?
     @Published var installing:Product?
     let chat = SupportChat()
     @Published var chatting = false
@@ -262,7 +264,23 @@ struct Panel: View {
                                 if let date = model.date { Text(date,format:.dateTime.hour().minute().second()).monospacedDigit().font(.caption).foregroundStyle(.secondary) }
                                 CheckButton(model:model,service:nil)
                             }
+                            if !model.preferences, let release = model.flowUpdate {
+                                let version = release.version + (release.preview ? " β" : "")
+                                let label = L("Доступно обновление Flow \(version)", "Flow \(version) update available")
+                                Button { model.showPreferences(tab:3) } label: {
+                                    Image(systemName:"arrow.down.circle.fill")
+                                        .font(.system(size:21,weight:.medium))
+                                        .symbolRenderingMode(.palette).foregroundStyle(.white,Color.blue)
+                                        .frame(width:30,height:30)
+                                        .background(Color.blue.opacity(0.14),in:Circle())
+                                        .contentShape(Circle())
+                                }.buttonStyle(PressStyle()).disabled(model.busy || model.editing)
+                                    .help(label).accessibilityLabel(Text(label))
+                                    .accessibilityHint(Text(L("Открыть раздел «Версии»", "Open Versions")))
+                                    .transition(reduce ? .opacity : .scale.combined(with:.opacity))
+                            }
                         }.frame(height:36)
+                        .animation(reduce ? nil : .smooth(duration:0.22),value:model.flowUpdate?.version)
                         if model.preferences {
                             SettingsBody(model:model).transition(.offset(y:8).combined(with:.opacity))
                         } else { overview.transition(.opacity) }

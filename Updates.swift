@@ -6,6 +6,10 @@ struct VersionReport {
     let current:String?
     let release:Release
     var available:Bool { current.map { Release.newer(release.version,than:$0) } ?? true }
+    func flowUpdate(running:String) -> Release? {
+        guard path == Product.flow.installed, Release.newer(release.version,than:running) else { return nil }
+        return release
+    }
     var summary:String {
         let version = release.version + (release.preview ? " β" : "")
         if path == nil { return L("Доступна \(version)", "Available \(version)") }
@@ -16,12 +20,47 @@ struct VersionReport {
 }
 
 extension Model {
+    var flowUpdate:Release? {
+        versions[.flow]?.flowUpdate(running:Preferences.version)
+    }
+
+    // Background requests never block the manual check or an installation.
+    @MainActor func scheduleFlowPoll(after delay:TimeInterval = 3600) {
+        flowTimer?.invalidate()
+        let poll:@MainActor @Sendable () -> Void = { [weak self] in self?.pollFlow() }
+        flowTimer = Timer.scheduledTimer(withTimeInterval:delay,repeats:false) { _ in
+            Task { @MainActor in poll() }
+        }
+        flowTimer?.tolerance = 30
+    }
+
+    @MainActor func pollFlow() {
+        guard flowPoll == nil, !checkingVersions.contains(.flow) else { return }
+        guard !busy else { scheduleFlowPoll(after:60); return }
+        flowPoll = Task(priority:.utility) {
+            defer { if !Task.isCancelled { flowPoll = nil } }
+            do {
+                let release = try await Release.latest(.flow)
+                guard !Task.isCancelled else { return }
+                scheduleFlowPoll()
+                versions[.flow] = VersionReport(path:Product.flow.installed,current:Preferences.version,release:release)
+                versionErrors[.flow] = nil
+            } catch {
+                // Keep the last verified version when offline. Manual checks still surface errors.
+                if !Task.isCancelled { scheduleFlowPoll(after:600) }
+            }
+        }
+    }
+
     @MainActor func checkVersions() {
         guard !busy, checkingVersions.isEmpty else { return }
+        flowTimer?.invalidate()
+        flowPoll?.cancel()
+        flowPoll = nil
         for product in Product.allCases {
             checkingVersions.insert(product)
             versionErrors[product] = nil
-            versions[product] = nil
+            if product != .flow { versions[product] = nil }
             let path = product.installed
             Task {
                 defer { checkingVersions.remove(product) }
@@ -29,8 +68,10 @@ extension Model {
                     let current = await Task.detached(priority:.utility) { path.flatMap(product.version) }.value
                     let release = try await Release.latest(product)
                     guard product.installed == path else { return }
+                    if product == .flow { scheduleFlowPoll() }
                     versions[product] = VersionReport(path:path,current:current,release:release)
                 } catch {
+                    if product == .flow { scheduleFlowPoll(after:600) }
                     versionErrors[product] = error.localizedDescription
                 }
             }
@@ -173,7 +214,7 @@ struct UpdatesPane:View {
                 Spacer()
                 Text(L("Flow · включая бета-версии","Flow · includes prereleases")).foregroundStyle(.secondary).font(.caption)
             }
-            Text(L("Проверка по запросу через GitHub и App Store. Нажми на название для перехода к источнику.", "Checks GitHub and App Store on request. Click a name to visit its source.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            Text(L("Flow проверяет свои обновления на GitHub при запуске и раз в час. Остальные приложения проверяются вручную.", "Flow checks GitHub at launch and hourly for its own updates. Other apps are checked manually.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         }
     }
     func row(_ p:Product) -> some View {
