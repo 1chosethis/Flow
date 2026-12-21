@@ -28,6 +28,11 @@ final class SupportChat:ObservableObject {
             turns[turns.count-1].answer = SupportAnswer(title:L("Оставь ключ у себя","Keep your key private"),steps:[L("Опиши симптом без ссылки или ключа. Для подключения нажми TG WS Proxy → «Открыть в Telegram».","Describe the symptom without a link or key. To connect, choose TG WS Proxy → Open in Telegram.")])
             return
         }
+        if let reply = model.shield.networkAnswer(input) {
+            dialogue = SupportDialogue()
+            turns[turns.count-1].answer = reply
+            return
+        }
         let current = dialogue, visible = model.visibleServices, reports = model.reports, generation = model.checkID
         // A model instance only lives for one request. Never send user input to a shell or URL.
         DispatchQueue.global(qos:.userInitiated).async {
@@ -132,7 +137,7 @@ struct ChatPane:View {
                         if chat.turns.isEmpty {
                             Text(L("Что не работает?","What’s going wrong?")).font(.headline)
                             Text(L("Опиши проблему без паролей и ключей. Проверю состояние сервиса на Mac и подскажу, что делать.","Describe the issue without passwords or keys. I’ll check local service status and suggest a next step.")).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                            ForEach([L("Почему Telegram не подключается?","Why won’t Telegram connect?"),L("Почему Запрет на паузе?","Why is ZapretMac paused?"),L("В Discord не работает голос","Discord voice isn’t working")],id:\.self) { question in
+                            ForEach([L("Что с сетью?","How is my network?"),L("Почему Telegram не подключается?","Why won’t Telegram connect?"),L("Почему Запрет на паузе?","Why is ZapretMac paused?"),L("В Discord не работает голос","Discord voice isn’t working")],id:\.self) { question in
                                 Button { chat.ask(model,text:question) } label:{
                                     HStack { Text(question); Spacer(); Image(systemName:"arrow.up.right").font(.caption.bold()) }
                                         .padding(10).background(.primary.opacity(0.07),in:RoundedRectangle(cornerRadius:12))
@@ -154,6 +159,15 @@ struct ChatPane:View {
                                                 if a.steps.count > 1 { Text("\(i+1).").foregroundStyle(.secondary).fontWeight(.medium) }
                                                 Text(verbatim:a.steps[i])
                                             }
+                                        }
+                                        if turn.id == chat.turns.last?.id, let page = a.shieldPage {
+                                            Button("Flow Shield") {
+                                                model.chatting = false
+                                                model.shield.focusedSite = nil
+                                                model.shield.section = page
+                                                model.shield.auditTab = 0
+                                                model.showingShield = true
+                                            }.buttonStyle(.borderedProminent)
                                         }
                                         if turn.id == chat.turns.last?.id, let s = a.target {
                                             HStack {

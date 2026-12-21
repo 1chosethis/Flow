@@ -38,7 +38,7 @@ func helpFor(_ service: Service, _ value: Reading) -> HelpText {
         }
         switch value.state {
         case .up:
-            return HelpText(L("macOS показывает активное подключение Happ.", "macOS shows an active Happ connection."), L("Нажми «Проверить», чтобы узнать, открывается ли сайт Apple через VPN.", "Click Check to test whether the Apple website opens through your VPN."),
+            return HelpText(L("macOS показывает активное подключение Happ.", "macOS shows an active Happ connection."), L("Нажми «Проверить», чтобы узнать, открываются ли Apple и GitHub через VPN.", "Click Check to test whether Apple and GitHub open through your VPN."),
                             L("Если сайт не открывается, попробуй открыть другой сайт в Safari.", "If a site won’t load, try a second site in Safari."),
                             L("Попробуй другой сервер подписки и повтори проверку.", "Try another subscription server and repeat the check."))
         case .down:
@@ -168,14 +168,14 @@ struct CheckButton: View {
             .contentShape(RoundedRectangle(cornerRadius:13,style:.continuous))
         }.buttonStyle(PressStyle()).disabled(checking || model.busy)
         .animation(reduce ? nil:.smooth(duration:0.2),value:title)
-        .help(verdict == .failed ? L("Посмотреть причину и способы исправления", "See the cause and how to fix it") : service?.scope ?? L("Проверить активные подключения. HTTPS-запросы к Apple, Discord и YouTube, локальные соединения Telegram.", "Check active connections. HTTPS requests to Apple, Discord and YouTube, local Telegram connections."))
+        .help(verdict == .failed ? L("Посмотреть причину и способы исправления", "See the cause and how to fix it") : service?.scope ?? L("Проверить активные подключения. HTTPS-запросы к Apple, GitHub, Discord и YouTube, локальные соединения Telegram.", "Check active connections. HTTPS requests to Apple, GitHub, Discord and YouTube, local Telegram connections."))
     }
 }
 extension Service {
     var scope:String {
         switch self {
         case .tg: return L("Проверим, подключён ли Telegram через TG WS Proxy и были ли недавние сбои.", "Check whether Telegram is using TG WS Proxy and look for recent errors.")
-        case .vpn: return L("Проверим, открывается ли сайт Apple через VPN.", "Check whether the Apple website opens through your VPN.")
+        case .vpn: return L("Проверим, открываются ли Apple и GitHub через VPN.", "Check whether Apple and GitHub open through your VPN.")
         case .zap: return L("Проверим запуск ZapretMac и доступ к Discord и YouTube.", "Check whether ZapretMac is running and Discord and YouTube respond.")
         }
     }
@@ -269,6 +269,7 @@ extension Recovery {
         case .lists: model.showFile(zapPrefs.appendingPathComponent("lists"))
         case .proxyPanel,.zapPanel:
             model.chatting = false
+            model.showingShield = false
             model.preferences = false
             model.page = self == .proxyPanel ? .tg : .zap
         }

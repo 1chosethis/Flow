@@ -137,6 +137,7 @@ struct SupportAnswer {
     var settings = false
     var choices:[String] = []
     var recovery:Recovery?
+    var shieldPage:Int?
 
     static func inspect(_ query:SupportQuery, recent:Report?, includeVPN:Bool) -> Self {
         let s = query.service

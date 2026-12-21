@@ -189,7 +189,11 @@ extension Delegate {
             guard let self else { return }
             if self.model.helpService != nil { self.model.helpService = nil }
             else if self.model.chatting { self.model.chatting = false }
-            else if self.model.showingShield { self.model.showingShield = false }
+            else if self.model.showingShield {
+                if self.model.shield.focusedSite != nil { self.model.shield.focusedSite = nil }
+                else if self.model.shield.section >= 4 { self.model.shield.leaveDetail() }
+                else { self.model.showingShield = false }
+            }
             else if self.model.preferences { self.model.preferences = false }
             else { self.hide() }
         }

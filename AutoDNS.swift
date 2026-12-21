@@ -70,12 +70,16 @@ extension FlowShield {
         relayProbe = Task { @MainActor in
             let status = await Task.detached(priority:.utility) { RelayState.probe() }.value
             guard !Task.isCancelled else { return }
+            if relay != status && relay != .starting {
+                record(L("Автозащита DNS","DNS protection"),status.detail,status.badge?.state == .up ? true:nil)
+            }
             relay = status
             relayProbe = nil
         }
     }
     @MainActor func changeRelay(_ enable:Bool) {
         guard !changingRelay, enable != relay.requested, !CommandLine.arguments.contains("--preview") else { return }
+        let retry = enable ? result?.failures.filter { $0.canRecover }.map(\.target) ?? [] : []
         changingRelay = true
         relayError = nil
         relayProbe?.cancel()
@@ -92,7 +96,12 @@ extension FlowShield {
                     : L("Не удалось снять регистрацию. Отключи Flow в фоновых объектах macOS и повтори попытку.","Unable to unregister. Disable Flow in background items and retry."))+" "+reason
             }
             changingRelay = false
+            schedule(soon:true)
             refreshRelay()
+            if enable && relayError == nil && service.status == .enabled && !retry.isEmpty &&
+                canVerifyRelay && !savingData && online == true && !checking && !verifying {
+                verifyAccess(retry,delays:[3,3,6,12])
+            }
             if enable && relay == .permission { SMAppService.openSystemSettingsLoginItems() }
         }
     }
@@ -129,8 +138,8 @@ struct RelayCard:View {
             Button(L("Включить","Enable")) { shield.changeRelay(true) }
             Button(L("Отмена","Cancel"),role:.cancel) {}
         } message:{
-            Text(L("Служба работает для всего Mac даже после выхода из Flow. Имена сайтов отправляются по HTTPS в Quad9, при сбое — в Cloudflare или Google. macOS попросит разрешение на фоновую работу. Выключить службу можно здесь. Если установлен профиль Flow DNS, сначала удали его.",
-                   "The service runs for the whole Mac even after Flow quits. Hostnames go over HTTPS to Quad9, with Cloudflare and Google as backups. macOS requires background approval. Turn it off here. Remove any Flow DNS profile first."))
+            Text(L("Служба работает для всего Mac даже после выхода из Flow. Имена сайтов отправляются по HTTPS в Quad9, при сбое — в Cloudflare или Google. macOS попросит разрешение на фоновую работу. Выключить службу можно здесь. Если установлен профиль Flow DNS, сначала удали его. После запуска Flow перепроверит сайты с выявленным сбоем DNS до четырёх раз.",
+                   "The service runs for the whole Mac even after Flow quits. Hostnames go over HTTPS to Quad9, with Cloudflare and Google as backups. macOS requires background approval. Turn it off here. Remove any Flow DNS profile first. After activation Flow may retry affected sites up to four times."))
         }
     }
 }

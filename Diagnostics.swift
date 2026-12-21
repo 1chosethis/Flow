@@ -84,27 +84,9 @@ func checkHapp(_ r:Reading) -> Report {
         let guide = helpFor(.vpn,r)
         return Report(r,r.state == .down ? .inactive : .failed,guide.fact,[Evidence(L("Профиль Happ", "Happ profile"),r.label,r.state == .down ? nil:false)],guide.steps,recovery:.openHapp)
     }
-    let source = command("/usr/sbin/scutil",["--nc","status",r.identifier]).1
-    let interfaces = source.split(separator:"\n").filter{$0.contains("InterfaceName")}.compactMap{$0.split(separator:" ").last.map(String.init)}
-    guard let device = interfaces.first(where:{$0.range(of:"^utun[0-9]+$",options:.regularExpression) != nil}),
-          command("/sbin/ifconfig",[device]).1.contains("UP") else {
-        return Report(r,.failed,L("Happ показывает подключение, но Flow пока не видит работающий VPN", "Happ shows a connection, but Flow can’t confirm the VPN is ready"),[Evidence(L("Профиль","Profile"),r.label),Evidence(L("Интерфейс","Interface"),L("Нет активного utun","No active utun"),false)],[
-            L("Нажми «Открыть Happ» и подключись к выбранному серверу ещё раз.", "Click Open Happ and reconnect to the selected server."),
-            L("Если через минуту ошибка осталась, выбери другой сервер в Happ и повтори проверку в Flow.", "If it still fails after a minute, choose another server in Happ and run the check again.")
-        ],recovery:.openHapp)
-    }
-    let (answer,action,connectionFailure) = WebProbe.apple.run(interface:device)
-    let rows = [Evidence(L("Профиль Happ", "Happ profile"),L("Подключён", "Connected")),Evidence(L("Туннель", "Tunnel"),device),answer]
-    if let action {
-        var steps = [action]
-        if connectionFailure {
-            steps.append(L("Если другие сайты тоже не открываются, нажми «Открыть Happ». Выбери другой сервер, подключись и повтори проверку.", "If other sites also fail, click Open Happ. Connect to a different server and check again."))
-        }
-        return Report(r,.failed,L("Не удалось проверить доступ к Apple через VPN", "Flow couldn’t verify access to Apple through the VPN"),rows,steps,recovery:connectionFailure ? .openHapp : nil)
-    }
-    return Report(r,.passed,L("Сайт Apple открылся через VPN", "The Apple website loaded through the VPN"),rows,[
-        L("Если нужный сайт всё ещё не открывается, выбери другой сервер в Happ и попробуй снова.", "If a particular website still won’t open, try another server in Happ.")
-    ])
+    let audit = TunnelAudit.run(r)
+    return Report(r,audit.ok ? .passed : .failed,audit.title,audit.evidence,
+                  [audit.help],recovery:audit.ok ? nil : .openHapp)
 }
 
 struct TGPath {

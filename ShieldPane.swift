@@ -29,7 +29,7 @@ struct ShieldRow:View {
         default:break
         }
         if let result = shield.result {
-            return result.finding == .passed ? Reading(.up,L("Тест пройден","Tests passed"),"") :
+            return result.healthy ? Reading(.up,L("Тест пройден","Tests passed"),"") :
                 Reading(.error,L("Есть сбой","Check failed"),"")
         }
         if let badge = shield.relay.badge { return badge }
@@ -41,7 +41,7 @@ struct ShieldRow:View {
                 ShieldMark().padding(.trailing,10)
                 VStack(alignment:.leading,spacing:2) {
                     Text("Flow Shield").font(.system(size:14,weight:.semibold))
-                    Text(L("DNS и маршруты","DNS and routes")).font(.system(size:12)).foregroundStyle(.secondary)
+                    Text(shield.cadence > 0 ? shield.scheduleTitle : L("Сеть и защита DNS","Network and DNS")).font(.system(size:12)).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Badge(value:badge)
@@ -61,29 +61,79 @@ struct ShieldPane:View {
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
             HStack(spacing:9) {
-                Button { model.showingShield = false } label:{
+                Button {
+                    if shield.focusedSite != nil { shield.focusedSite = nil }
+                    else if shield.section >= 4 { shield.leaveDetail() }
+                    else { model.showingShield = false }
+                } label:{
                     Image(systemName:"chevron.left").font(.headline).frame(width:22,height:32).contentShape(Rectangle())
                 }.buttonStyle(PressStyle()).accessibilityLabel(L("Назад","Back"))
                 ShieldMark()
-                Text("Flow Shield").font(.system(size:18,weight:.bold))
+                Text(shield.focusedSite ?? (shield.section == 6 ? L("Прокси","Proxy") : shield.section == 5 ? L("Разбор сети","Network detail") : "Flow Shield")).font(.system(size:18,weight:.bold))
                 Spacer()
-                if shield.checking { ProgressView().controlSize(.small) }
-                if shield.section != 2 {
-                Button(shield.checking ? L("Проверяю…","Checking…") : shield.result == nil ? L("Проверить","Check") : L("Повторить","Retry")) {
-                    shield.section = 0
-                    shield.test()
-                }.buttonStyle(.borderedProminent).disabled(shield.checking || model.busy)
+                if shield.section == 0 && shield.focusedSite == nil {
+                    Button { shield.auditTab = 0; shield.section = 5 } label:{
+                        Image(systemName:"waveform.path.ecg").font(.system(size:15,weight:.medium))
+                            .frame(width:28,height:28).background(Color.primary.opacity(0.07),in:Circle())
+                    }.buttonStyle(PressStyle()).help(L("Сравнение, события и сводки","Comparison, history and status"))
+                        .accessibilityLabel(L("Разбор сети","Network detail"))
+                }
+                if shield.section == 0 && shield.result != nil && shield.focusedSite == nil {
+                    Button { shield.section = 4 } label:{
+                        Image(systemName:shield.cadence == 0 ? "clock":"clock.badge.checkmark")
+                            .font(.system(size:15,weight:.medium))
+                            .foregroundStyle(shield.cadence == 0 ? Color.primary:Color.blue)
+                            .frame(width:28,height:28).background(Color.primary.opacity(0.07),in:Circle())
+                    }.buttonStyle(PressStyle()).help(L("Автопроверка","Schedule")+" · "+shield.scheduleTitle)
+                        .accessibilityLabel(L("Автопроверка","Schedule"))
+                }
+                if shield.section == 3 {
+                    if !model.visibleServices.isEmpty { CheckButton(model:model,service:nil) }
+                } else if shield.section >= 4 {
+                    Button(L("Готово","Done")) { shield.leaveDetail() }.buttonStyle(.borderedProminent)
+                } else if shield.section != 2 {
+                    if shield.checking {
+                        ProgressView().controlSize(.small)
+                        Button(L("Стоп","Stop")) { shield.stop() }.buttonStyle(.bordered)
+                    } else {
+                        Button(shield.result == nil ? L("Проверить","Check") : L("Повторить","Retry")) {
+                            shield.section = 0
+                            shield.test()
+                        }.buttonStyle(.borderedProminent).disabled(model.busy || shield.changingRelay)
+                    }
                 }
             }.frame(height:36)
-            FlowTabs(labels:[L("Сеть","Network"),L("Защита DNS","DNS protection"),L("Свой сайт","Test a site")],selection:$shield.section)
+            if shield.section == 5 {
+                FlowTabs(labels:[L("Сравнение","Compare"),L("События","Events"),L("Сводки","Status")],selection:$shield.auditTab)
+            } else if shield.focusedSite == nil && shield.section < 4 {
+                FlowTabs(labels:[L("Сеть","Network"),L("Защита","Protection"),L("Свой сайт","Test a site"),L("Сервисы","Services")],selection:$shield.section)
+            }
             ScrollView {
                 VStack(alignment:.leading,spacing:10) {
-                    if shield.section == 2 { SiteCheckPane(shield:shield) }
+                    if let row = shield.result?.checks.first(where:{$0.target.label == shield.focusedSite}) {
+                        Text(row.nextStep).font(.callout).fixedSize(horizontal:false,vertical:true)
+                        if !row.certificateFailure, let host = row.target.homepage?.host {
+                            RouteButton(shield:shield,host:host)
+                        }
+                        hint(row.addressNote)
+                        ProbeDetails(primary:row.system,secure:row.secure,provider:row.resolver,ipv6:row.ipv6)
+                        if let prior = row.primaryFailure {
+                            hint(shield.provider.rawValue+" · "+prior.short+L(". Повтор через ",". Retried via ")+row.resolver.rawValue)
+                        }
+                        if row.canRecover || row.normalOK && !row.secureOK && !row.certificateFailure { Button(L("К защите DNS","DNS protection")) { shield.focusedSite = nil; shield.section = 1 } }
+                    } else if shield.section == 6 {
+                        if #available(macOS 14,*) { RoutePane(shield:shield) }
+                    } else if shield.section == 5 { AuditPane(shield:shield) }
+                    else if shield.section == 4 { ShieldSchedule(shield:shield) }
+                    else if shield.section == 3 { ShieldServices(model:model) }
+                    else if shield.section == 2 { SiteCheckPane(shield:shield) }
                     else if shield.section == 1 { protection } else { diagnostics }
                 }.frame(maxWidth:.infinity,alignment:.leading).padding(1)
-            }.flowScroll().id(shield.section).transition(.opacity)
+            }.flowScroll().id(shield.focusedSite ?? (shield.section == 5 ? "audit"+String(shield.auditTab) : String(shield.section))).transition(.opacity)
         }
+        .animation(reduce ? nil:.smooth(duration:0.2),value:shield.focusedSite)
         .animation(reduce ? nil:.smooth(duration:0.2),value:shield.section)
+        .animation(reduce ? nil:.smooth(duration:0.18),value:shield.auditTab)
         .animation(reduce ? nil:.smooth(duration:0.2),value:shield.checking)
         .onAppear { shield.refreshRelay() }
         .onReceive(Timer.publish(every:5,on:.main,in:.common).autoconnect()) { _ in
@@ -104,101 +154,21 @@ struct ShieldPane:View {
     func hint(_ text:String) -> some View {
         Text(text).font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true).padding(.horizontal,4)
     }
-    var network:String {
-        switch shield.online {
-        case true: return L("Сеть подключена","Network connected")
-        case false: return L("Нет подключения","No network connection")
-        default: return L("Состояние сети неизвестно","Network status unknown")
-        }
-    }
     @ViewBuilder var diagnostics:some View {
-        if let badge = shield.relay.badge {
-            Button { shield.section = 1 } label:{
-                HStack {
-                    Text(L("Автозащита DNS","Automatic DNS protection")).font(.callout)
-                    Spacer()
-                    Badge(value:badge)
-                    Image(systemName:"chevron.right").foregroundStyle(.secondary)
-                }.padding(.horizontal,5).contentShape(Rectangle())
-            }.buttonStyle(PressStyle())
-        }
+        if shield.result == nil { NetworkControls(shield:shield) }
         if shield.verifying || !shield.pending.isEmpty || !shield.restored.isEmpty {
             verification
-        } else if shield.result == nil {
-        HStack {
-            Circle().fill(shield.online == nil ? Color.secondary : shield.online == true ? .green : .orange).frame(width:7,height:7)
-            Text(network).font(.callout.weight(.medium))
-            Spacer()
-            if let drop = shield.lastDrop {
-                Text(L("Обрыв ","Lost ")+drop.formatted(date:.omitted,time:.shortened)).font(.caption).foregroundStyle(.secondary)
-            }
-        }.padding(.horizontal,5)
-        }
-        if let result = shield.result {
+        } else if shield.checking {
             Card {
-                VStack(alignment:.leading,spacing:6) {
-                    HStack {
-                        Text(result.title).font(.headline)
-                        Spacer()
-                        Text(result.date,style:.time).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Text(shield.relay.requested && result.recovery != nil
-                         ? L("Открой «Защита DNS» и проверь работу службы. Если запросы идут мимо Flow, проверь VPN и профиль DNS.","Check the service under DNS protection. If Flow is bypassed, review your VPN and DNS profile.")
-                         : result.advice).font(.callout).fixedSize(horizontal:false,vertical:true)
-                    if !shield.relay.requested, let solution = result.recovery {
-                        HStack {
-                            Button(L("Настроить автозащиту","Set up automatic DNS")) { shield.section = 1 }
-                                .buttonStyle(.borderedProminent)
-                            Button(L("Вместо неё — профиль","Use a profile instead")) { plan = solution }
-                                .buttonStyle(.bordered)
-                        }.controlSize(.small)
-                    }
-                }.padding(.horizontal,10).padding(.vertical,8).frame(maxWidth:.infinity,alignment:.leading)
+                VStack(alignment:.leading,spacing:10) {
+                    Text(shield.automaticRun ? L("Автопроверка","Scheduled check") : L("Проверяю соединение","Checking connectivity")).font(.headline)
+                    ProgressView(value:Double(shield.finishedCount),total:Double(WebProbe.shieldTargets.count)).tint(.teal)
+                    Text(L("Проверено сайтов · ","Sites checked · ")+"\(shield.finishedCount) / \(WebProbe.shieldTargets.count)").font(.caption)
+                }.padding(14)
             }
-            Card {
-                HStack {
-                    Text(L("Сайт","Site"))
-                    Spacer()
-                    Text(L("Обычный","Normal")).frame(width:76)
-                    Text("DoH").frame(width:68)
-                    Text(L("Маршрут","Route")).frame(width:100,alignment:.trailing).padding(.trailing,15)
-                }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,12).frame(height:23)
-                ForEach(result.checks,id:\.target.label) { row in
-                    Divider().padding(.horizontal,12)
-                    Button { model.note = row.explanation } label:{
-                        HStack {
-                            Text(row.target.label).font(.callout.weight(.medium))
-                            Spacer(minLength:0)
-                            outcome(row.system,ok:row.normalOK).frame(width:76)
-                            outcome(row.secure,ok:row.secureOK).frame(width:68)
-                            Text(row.system.route.title).frame(width:100,alignment:.trailing)
-                            Image(systemName:"chevron.right").foregroundStyle(.secondary).frame(width:7)
-                        }.font(.caption).padding(.horizontal,12).frame(height:27).contentShape(Rectangle())
-                    }.buttonStyle(PressStyle()).help(L("Подробности проверки","Test details"))
-                }
-            }
-            let providers = Set(result.checks.map{$0.resolver.rawValue}).sorted().joined(separator:", ")
-            hint(L("DoH · \(providers). Учёт трафика оператором неизвестен.",
-                   "DoH · \(providers). Carrier billing is unknown."))
-            if !shield.relay.requested && result.recovery == nil && result.checks.contains(where:{$0.resolver != shield.provider}) {
-                hint(L("Использован резервный DNS. Перед установкой выбери его в «Защите DNS» и повтори тест.","A backup DNS was used. Select it under DNS protection and retry before installing."))
-            }
-        } else if !shield.verifying && shield.pending.isEmpty && shield.restored.isEmpty {
-            Card {
-                VStack(alignment:.leading,spacing:8) {
-                    Label(L("Как проходит проверка","How the test works"),systemImage:"network").font(.headline)
-                    Text(L("Flow откроет тестовые адреса Apple, YouTube, Discord и GitHub с текущим DNS и через \(shield.provider.rawValue) по HTTPS. Настройки Mac не изменятся.",
-                           "Flow checks Apple, YouTube, Discord and GitHub with your current DNS and via \(shield.provider.rawValue) over HTTPS. Your Mac settings stay unchanged."))
-                        .fixedSize(horizontal:false,vertical:true)
-                    if shield.fallback { Text(L("При сбое возможен запрос к резервному DNS.","If needed, the test can query the backup DNS.")).font(.caption) }
-                }.font(.callout).padding(13).frame(maxWidth:.infinity,alignment:.leading)
-            }
-            hint(L("Проверка покажет, куда macOS направляет запросы. Узнать причину блокировки или списание трафика у оператора по этим данным нельзя.",
-                   "The test shows where macOS routes requests. It cannot determine the cause of a block or how your carrier counts data."))
-        }
-        if let result = shield.result, result.recovery == nil, result.finding != .passed, model.visibleServices.contains(.vpn),model.values[.vpn]?.state == .up {
-            Button(L("Выбрать сервер в Happ","Choose server in Happ")) { model.open(.vpn) }.buttonStyle(PressStyle()).foregroundStyle(.blue).font(.caption)
-        }
+        } else if let result = shield.result {
+            NetworkReport(shield:shield,report:result) { plan = $0 }
+        } else { NetworkIntro(shield:shield) }
     }
     @ViewBuilder var verification:some View {
         if !shield.pending.isEmpty {
@@ -207,19 +177,21 @@ struct ShieldPane:View {
                 VStack(alignment:.leading,spacing:8) {
                     Text(names).font(.headline)
                     if shield.verifying {
-                        Text(L("Подтверди профиль в Системных настройках → Основные → Управление устройством. Flow повторно проверит доступ через macOS.",
-                               "Approve the profile in System Settings → General → Device Management. Flow will automatically recheck access using macOS."))
+                        Text(shield.profileVerification ? L("Подтверди профиль в Системных настройках → Основные → Управление устройством. Flow повторно проверит доступ через macOS.",
+                               "Approve the profile in System Settings → General → Device Management. Flow will automatically recheck access using macOS.") : L("Жду два успешных ответа подряд через macOS.","Waiting for two consecutive successful replies via macOS."))
                         Button(L("Остановить проверку","Stop checking")) { shield.reset() }
                     } else {
-                        Text(L("Доступ подтвердить не удалось. Проверь установку профиля, настройки DNS в VPN и браузере. Не игнорируй предупреждения о сертификатах.",
-                               "Access is unconfirmed. Check profile installation and DNS settings in your VPN or browser. Do not bypass certificate warnings."))
-                        Button(L("Проверить снова","Check again")) { shield.verifyAccess(shield.pending,delays:[0]) }
+                        Text(shield.verificationWarning ?? L("Доступ подтвердить не удалось. Проверь подключение в Safari и настройки DNS в VPN. Не игнорируй предупреждения о сертификатах.",
+                               "Access is unconfirmed. Check Safari and your VPN’s DNS settings. Do not bypass certificate warnings."))
+                        if shield.verificationWarning == nil {
+                            Button(L("Проверить снова","Check again")) { shield.verifyAccess(shield.pending) }
+                        }
                     }
                 }.font(.callout).fixedSize(horizontal:false,vertical:true).padding(12).frame(maxWidth:.infinity,alignment:.leading)
             }
         }
         if !shield.restored.isEmpty {
-            Text(L("Сайт ответил через macOS","Reachable through macOS")).font(.headline)
+            Text(L("Два ответа подряд через macOS","Two replies in a row via macOS")).font(.headline)
             Card {
                 ForEach(shield.restored,id:\.url) { site in
                     ActionRow("safari",site.label,L("Открыть в браузере","Open in browser")) {
@@ -231,21 +203,11 @@ struct ShieldPane:View {
                    "These sites responded now. Your browser or VPN may use different DNS settings."))
         }
     }
-    func outcome(_ sample:ShieldProbe,ok:Bool) -> some View {
-        let detail:String
-        switch sample.code {
-        case 6:detail = "DNS"
-        case 28:detail = L("Тайм-аут","Timeout")
-        case 35,51,60:detail = "TLS"
-        case 52,56:detail = L("Обрыв","Reset")
-        default:detail = sample.status > 0 ? "HTTP \(sample.status)" : L("Сбой","Failed")
-        }
-        return Text(ok ? "OK" : detail).foregroundStyle(ok ? Color.green : Color.orange).fontWeight(.medium)
-    }
     @ViewBuilder var protection:some View {
+        RouteButton(shield:shield,host:"")
         RelayCard(shield:shield)
         hint(L("Служба работает и после выхода из Flow. Приложения со своим DNS и VPN могут её обходить.","The service stays active after Flow quits. VPNs and apps with custom DNS may bypass it."))
-        Text(L("Ручная проверка","Manual test")).font(.headline).padding(.horizontal,4)
+        Text(L("DNS для сравнения","Comparison DNS")).font(.headline).padding(.horizontal,4)
         Card {
             HStack {
                 Text(L("Сервис DNS","DNS provider"))
@@ -300,7 +262,7 @@ struct ShieldPane:View {
             let file = folder.appendingPathComponent("Flow DNS.mobileconfig")
             try choice.profile().write(to:file,options:.atomic)
             guard NSWorkspace.shared.open(file) else { throw CocoaError(.fileReadUnknown) }
-            shield.verifyAccess(choice.retry)
+            shield.verifyAccess(choice.retry,delays:[8,12,20,40],profile:true)
         } catch {
             model.note = L("macOS не смогла открыть профиль DNS. Настройки сети сохранены.","macOS could not open the DNS profile. Network settings are unchanged.")
         }

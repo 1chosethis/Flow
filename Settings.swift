@@ -275,7 +275,7 @@ struct SettingsBody:View {
                     }.labelsHidden().fixedSize()
                 }.padding(.horizontal,12).frame(height:35)
             }
-            Text(L("Flow обновляет статусы, пока открыта панель. Проверка сайтов запускается вручную.", "Flow refreshes local status while the panel is open. Website checks are manual.")).font(.caption).foregroundStyle(.secondary).padding(.horizontal,4)
+            Text(L("Flow обновляет статусы, пока открыта панель. Расписание проверок сайтов доступно в Flow Shield.", "Flow refreshes local status while the panel is open. Schedule website checks in Flow Shield.")).font(.caption).foregroundStyle(.secondary).padding(.horizontal,4)
         }
     }
     var applications:some View {
@@ -341,6 +341,7 @@ struct SettingsBody:View {
                 Divider().padding(.leading,42)
                 ActionRow("folder",L("Показать Flow в Finder", "Show Flow in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
             }
+            Text("© 2026 1chosethis").font(.caption).foregroundStyle(.secondary).padding(.horizontal,4)
             Text(L("Flow лучше хранить в «Программах». При управлении службой ZapretMac macOS может запросить пароль администратора.", "Keep Flow in Applications. macOS may ask for an administrator password to manage the ZapretMac service.")).font(.caption).foregroundStyle(.secondary).padding(.horizontal,4)
         }
     }

@@ -39,7 +39,12 @@ final class Model: ObservableObject {
     @Published var settingsTab = 0
     @Published var locationsChanged = 0
     @Published var hidden = Set(UserDefaults.standard.stringArray(forKey:"hiddenServices") ?? []) {
-        didSet { UserDefaults.standard.set(Array(hidden),forKey:"hiddenServices") }
+        didSet {
+            UserDefaults.standard.set(Array(hidden),forKey:"hiddenServices")
+            if hidden.contains(Service.vpn.id) && !oldValue.contains(Service.vpn.id) {
+                shield.reset()
+            }
+        }
     }
     @Published var showOnLaunch = (UserDefaults.standard.object(forKey:"showOnLaunch") as? Bool) ?? true {
         didSet { UserDefaults.standard.set(showOnLaunch,forKey:"showOnLaunch") }
@@ -352,7 +357,11 @@ struct Panel: View {
                     .onHover { hovered = $0 ? service : nil }
                 }
                 Divider().padding(.leading,56)
-                ShieldRow(shield:model.shield) { model.showingShield = true }
+                ShieldRow(shield:model.shield) {
+                    model.shield.section = 0
+                    model.shield.focusedSite = nil
+                    model.showingShield = true
+                }
             }.clipShape(RoundedRectangle(cornerRadius:18,style:.continuous))
             LoginOptions(model:model,full:false)
             AskBar(chat:model.chat,model:model)

@@ -17,6 +17,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     var motionID = 0
     var timer: Timer?
     var intervalSubscription:AnyCancellable?
+    var shieldSubscription:AnyCancellable?
     var wakeTask: DispatchWorkItem?
     let preview = CommandLine.arguments.contains("--preview")
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -58,6 +59,14 @@ final class Delegate: NSObject, NSApplicationDelegate {
             }
         }
         installMenu()
+        shieldSubscription = model.shield.$result.combineLatest(model.shield.$online,model.shield.$pending,model.shield.$verifying).sink { [weak self] report,online,pending,verifying in
+            guard let button = self?.item?.button else { return }
+            let offline = online == false
+            let issue = (report.map { !$0.healthy } ?? false) || (!verifying && !pending.isEmpty)
+            let symbol = offline ? "wifi.slash" : issue ? "exclamationmark.shield" : "point.3.connected.trianglepath.dotted"
+            button.image = NSImage(systemSymbolName:symbol,accessibilityDescription:"Flow")
+            button.toolTip = "Flow · " + (offline ? L("Нет сети","Offline") : report?.headline ?? (issue ? L("Доступ не подтверждён","Access unconfirmed") : L("Подключения","Connections")))
+        }
         model.shield.start()
         Task { @MainActor in model.pollFlow() }
         NotificationCenter.default.addObserver(self,selector:#selector(localeChanged),name:NSLocale.currentLocaleDidChangeNotification,object:nil)
@@ -90,7 +99,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         model.showPreferences()
     }
     @objc func sleeping() {
-        model.shield.reset()
+        model.shield.suspend()
         model.chat.clear()
         model.chatting = false
         wakeTask?.cancel()
@@ -116,6 +125,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         stage.renewGlass()
         let task = DispatchWorkItem { [weak self] in
             guard let self else { return }
+            self.model.shield.resume()
             self.reposition()
             self.stage.renewGlass()
             guard self.model.wake else { return }
@@ -145,7 +155,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 return
             }
         }
-        let pages: [Service?] = [nil,.vpn,.tg,.zap,nil,nil,nil,nil]
+        var pages: [Service?] = [nil,.vpn,.tg,.zap,nil,nil,nil,nil]
+        if CommandLine.arguments.contains("--shield-preview") { pages += [nil,nil,nil,nil] }
         guard index < pages.count else {
             guard CommandLine.arguments.contains("--test-wake"), model.wake else { NSApp.terminate(nil); return }
             window.orderOut(nil)
@@ -162,21 +173,34 @@ final class Delegate: NSObject, NSApplicationDelegate {
         model.preferences = index >= 4
         model.settingsTab = max(0,index-4)
         if CommandLine.arguments.contains("--shield-preview") {
-            if index > 5 { NSApp.terminate(nil); return }
+            if index > 11 { NSApp.terminate(nil); return }
             model.preferences = false
             model.page = nil
             model.shield.online = true
             model.showingShield = index > 0
-            model.shield.section = index == 3 ? 1 : index == 5 ? 2 : 0
-            if index == 2 {
+            model.shield.section = [0,0,0,1,0,2,3,4,5,5,5,6][index]
+            model.shield.focusedSite = nil
+            if index == 11 { model.shield.routeHost = "github.com" }
+            if index == 2 || (8...10).contains(index) {
                 let rows = WebProbe.shieldTargets.map { target in
-                    let ok = ShieldProbe(0,target.status,.tunnel)
+                    var ok = ShieldProbe(0,target.status,.tunnel)
+                    ok.endpointID = 123
                     return ShieldCheck(target:target,system:target.label == "GitHub" ? ShieldProbe(6,0) : ok,
                                        secure:ok,resolver:.quad9)
                 }
                 model.shield.result = ShieldResult(checks:rows)
                 precondition(model.shield.result?.finding == .dns)
+                model.shield.remember(model.shield.result!)
+                if index >= 8 {
+                    model.shield.auditTab = index-8
+                    model.shield.result?.tunnel = TunnelAudit(samples:[ShieldProbe(0,200),ShieldProbe(0,200)])
+                }
             } else if index == 4 {
+                let ok = ShieldProbe(0,200,.tunnel,times:Milestones(0.01,0.053,0.087,0.104,0.11))
+                let tls = ShieldProbe(35,0,.tunnel,connected:true,times:Milestones(0.012,0.028,0,0,0.042))
+                model.shield.result = ShieldResult(checks:[ShieldCheck(target:.github,system:tls,secure:ok,resolver:.cloudflare)])
+                model.shield.focusedSite = "GitHub"
+            } else if index == 5 {
                 model.shield.reset()
                 model.shield.restored = [.github]
             }
@@ -349,9 +373,20 @@ func test() throws {
     try testAssistant()
     try testDistribution()
     try testShield()
+    testPathReport()
+    testNetworkAudit()
+    testSiteRoute()
     print("OK")
 }
 if CommandLine.arguments.contains("--check") { try test() }
+else if CommandLine.arguments.contains("--check-schedule") {
+    Task { @MainActor in
+        await FlowShield.testSchedule()
+        print("Offline schedule checks passed")
+        exit(0)
+    }
+    dispatchMain()
+}
 else {
     let app = NSApplication.shared
     let delegate = Delegate()

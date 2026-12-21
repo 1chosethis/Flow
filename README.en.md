@@ -9,7 +9,19 @@ Flow brings Happ, TG WS Proxy and ZapretMac together in the macOS menu bar. Clic
   <img src="docs/images/startup-en.png" width="46%" alt="Flow startup and language settings">
 </p>
 
-## New in 0.9.2 · Flow Shield
+## Flow 1.0.0 · A second route for websites
+
+On macOS 14 or later, open **Flow Shield → Protection → Open via proxy**. Enter a site and your own HTTPS CONNECT proxy, such as `https://proxy.example.org:443`, or a running local SOCKS5 client such as `socks5://127.0.0.1:1080`. Replace the examples with real endpoints. Credentials and subscription links are not accepted.
+
+**Check** requests headers through each configured proxy. **Open site** opens the HTTPS homepage in a separate temporary WebKit window. On an initial connection failure Flow can retry once through your optional backup. Direct fallback is disabled. Certificate failures stop the request. **Remember** saves the proxy addresses locally. **Clear** forgets them.
+
+This feature requires your own endpoint. It does not route other apps. SOCKS5 alone does not provide encryption. Your provider can see connection metadata and traffic volume. Flow cannot guarantee access or change how data is billed.
+
+<img src="docs/images/route-en.png" width="426" alt="Proxy window settings">
+
+## Flow Shield
+
+Use the pulse icon to compare recent checks, view events or consult GitHub and Discord status pages. The clock opens optional 5, 15 and 30 minute schedules. Compare short reports manually or use an optional [self-hosted summary server](CommunityServer/README.md). No reports are submitted automatically.
 
 **Connected to Wi-Fi but a site will not load?** Open **Flow Shield**. You can run both checks without installing any other apps or changing your network settings.
 
@@ -26,13 +38,13 @@ Flow brings Happ, TG WS Proxy and ZapretMac together in the macOS menu bar. Clic
 
 When macOS sends a lookup to Flow, the service asks Quad9 over HTTPS. If the request fails, it tries Cloudflare, then Google. The primary provider regains priority after 45 seconds. A valid “domain does not exist” reply does not trigger failover. If all providers fail, the service returns an error. Turn protection off to restore the previous DNS setup. The provider receives domain names. Flow does not keep a DNS history.
 
-VPNs and custom resolvers can bypass system DNS. Changing DNS cannot guarantee access to a site. Failover was tested in isolation on a Mac. Full system activation with macOS approval has not yet been tested.
+VPNs and custom resolvers can bypass system DNS. Changing DNS cannot guarantee access to a site. Failover was tested in isolation on a Mac.
 
 ## Local assistant
 
 Click the **book icon** in chat to browse 14 offline topics for TG WS Proxy and ZapretMac. Click Check separately to run diagnostics.
 
-Type “Why is Telegram not connecting?” or “Why is ZapretMac paused?” in the main panel and press Return. A small built-in neural classifier recognizes troubleshooting topics in Russian and English. Flow combines local checks with written guidance. The assistant covers TG WS Proxy and ZapretMac only and may misunderstand unusual questions. It runs offline without Gemma or LM Studio. Only a manual Check can trigger a website probe.
+Type “Why is Telegram not connecting?” or “Why is ZapretMac paused?” in the main panel and press Return. A small built-in neural classifier recognizes troubleshooting topics in Russian and English. Flow combines local checks with written guidance. Ask “How is my network?” for a summary of recent Flow Shield results. The assistant may misunderstand unusual questions. It runs offline without Gemma or LM Studio. Website checks run on demand or on a schedule you enable.
 
 The conversation stays in memory for up to eight exchanges. Clear it with the trash button. Sleep also clears it. Keep keys and subscription links out of chat.
 
@@ -40,9 +52,9 @@ The conversation stays in memory for up to eight exchanges. Clear it with the tr
 
 ## Getting started
 
-**Flow 0.9.2** targets macOS 13 or later on Apple Silicon and Intel. Tested on Apple Silicon running macOS 27.2.1. The build checks that every bundled Mach-O file includes arm64 and x86_64. Testing on physical Intel hardware and macOS 13 is pending.
+**Flow 1.0.0** targets macOS 13 or later on Apple Silicon and Intel. Tested on Apple Silicon running macOS 27.2.1. The build checks that every bundled Mach-O file includes arm64 and x86_64. Testing on physical Intel hardware and macOS 13 is pending.
 
-1. [Download the universal ZIP](https://github.com/1chosethis/Flow/releases/download/v0.9.2/Flow-0.9.2-macOS-universal.zip), extract it into Applications and open Flow. To build locally, run `zsh build.sh` and then `build/Flow.app/Contents/MacOS/Flow --check` with Swift 6.2+ and the macOS 26+ SDK.
+1. [Download the universal ZIP](https://github.com/1chosethis/Flow/releases/download/v1.0.0/Flow-1.0.0-macOS-universal.zip), extract it into Applications and open Flow. To build locally, run `zsh build.sh` and then `build/Flow.app/Contents/MacOS/Flow --check` with Swift 6.2+ and the macOS 26+ SDK.
 2. Click **Install** next to a missing client. Flow installs [TG WS Proxy](https://github.com/Flowseal/tg-ws-proxy) and [ZapretMac](https://github.com/Flowseal/zapret-mac-discord-youtube) from official releases and lets you choose the [Mac App Store](https://apps.apple.com/app/id6504287215?platform=mac) or [GitHub](https://github.com/Happ-proxy/happ-desktop/releases/latest) for Happ. Open each client once to complete setup. ZapretMac 1.1.2 requires macOS 14+. Bring your own subscription for Happ.
 3. Open Flow from the menu bar. Click the blue logo or press `⌘,` in the panel. Use **Apps** to hide unused clients or choose an installed application. Choose **Startup → Flow language** for English, Russian or Match macOS. Other system languages default to English.
 4. Click **Check** to test visible services. Click a red result for details, recovery steps and a retry button.
@@ -51,7 +63,7 @@ The conversation stays in memory for up to eight exchanges. Clear it with the tr
 
 ### If macOS blocks Flow
 
-Use these steps only if **Apple can’t verify Flow** or macOS can’t identify the developer. This build has an ad hoc signature and lacks Developer ID signing and Apple notarization. Proceed only if you trust the [download source](https://github.com/1chosethis/Flow/releases) and have verified the ZIP. To check the file in Downloads, run `shasum -a 256 ~/Downloads/Flow-0.9.2-macOS-universal.zip` in Terminal. Compare the result with [SHA256SUMS.txt](https://github.com/1chosethis/Flow/releases/download/v0.9.2/SHA256SUMS.txt). Stop if the hashes differ.
+Use these steps only if **Apple can’t verify Flow** or macOS can’t identify the developer. This build has an ad hoc signature and lacks Developer ID signing and Apple notarization. Proceed only if you trust the [download source](https://github.com/1chosethis/Flow/releases) and have verified the ZIP. To check the file in Downloads, run `shasum -a 256 ~/Downloads/Flow-1.0.0-macOS-universal.zip` in Terminal. Compare the result with [SHA256SUMS.txt](https://github.com/1chosethis/Flow/releases/download/v1.0.0/SHA256SUMS.txt). Stop if the hashes differ.
 
 1. Unzip the download, move **Flow.app** to **Applications** and double-click it. Click **Done** in the alert.
 2. Open **Apple menu → System Settings → Privacy & Security** and scroll down to **Security**.
@@ -66,7 +78,7 @@ Use these steps only if **Apple can’t verify Flow** or macOS can’t identify 
 
 Click a failed check to see what happened and how to fix it. For example, after recent Telegram connection errors, try opening a new photo. If it loads, wait two minutes and click **Retry**. If it hangs, click **Restart proxy** in the help panel, wait for Telegram to reconnect and try the photo again. **All results** shows technical details.
 
-- **Happ** checks the system VPN profile and makes an HTTPS request to Apple through its active tunnel. Manage subscriptions and servers in Happ.
+- **Happ** checks the system VPN profile and makes an HTTPS request to Apple and GitHub through its active tunnel. Manage subscriptions and servers in Happ.
 - **TG WS Proxy** checks the port, local Telegram connections, outbound TCP sessions and recent log errors. No messages are sent. Keep MTProto links private.
 - **ZapretMac** checks the service, interface and lists. When running, a manual check tests Discord and YouTube endpoints. A VPN pause is expected. Calls and video playback are outside the scope of the test.
 
@@ -104,3 +116,5 @@ If Flow helped, you can chip in for a ChatGPT subscription ☕
 **USDT · TRON (TRC-20)**
 
 `TFVdJc4nJQWbQUPbE6Shwr2TdThKKYzDeM`
+
+© 2026 1chosethis
