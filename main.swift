@@ -58,6 +58,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             }
         }
         installMenu()
+        model.shield.start()
         Task { @MainActor in model.pollFlow() }
         NotificationCenter.default.addObserver(self,selector:#selector(localeChanged),name:NSLocale.currentLocaleDidChangeNotification,object:nil)
         if model.showOnLaunch {
@@ -89,6 +90,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         model.showPreferences()
     }
     @objc func sleeping() {
+        model.shield.reset()
         model.chat.clear()
         model.chatting = false
         wakeTask?.cancel()
@@ -117,7 +119,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             self.reposition()
             self.stage.renewGlass()
             guard self.model.wake else { return }
-            if !self.model.busy && self.window.attachedSheet == nil && !self.model.editing { self.model.page = nil; self.model.preferences = false }
+            if !self.model.busy && self.window.attachedSheet == nil && !self.model.editing { self.model.page = nil; self.model.showingShield = false; self.model.preferences = false }
             self.show()
         }
         wakeTask = task
@@ -159,6 +161,26 @@ final class Delegate: NSObject, NSApplicationDelegate {
         model.page = model.chatting ? nil : pages[index]
         model.preferences = index >= 4
         model.settingsTab = max(0,index-4)
+        if CommandLine.arguments.contains("--shield-preview") {
+            if index > 5 { NSApp.terminate(nil); return }
+            model.preferences = false
+            model.page = nil
+            model.shield.online = true
+            model.showingShield = index > 0
+            model.shield.section = index == 3 ? 1 : index == 5 ? 2 : 0
+            if index == 2 {
+                let rows = WebProbe.shieldTargets.map { target in
+                    let ok = ShieldProbe(0,target.status,.tunnel)
+                    return ShieldCheck(target:target,system:target.label == "GitHub" ? ShieldProbe(6,0) : ok,
+                                       secure:ok,resolver:.quad9)
+                }
+                model.shield.result = ShieldResult(checks:rows)
+                precondition(model.shield.result?.finding == .dns)
+            } else if index == 4 {
+                model.shield.reset()
+                model.shield.restored = [.github]
+            }
+        }
         if CommandLine.arguments.contains("--update-preview") {
             if index == 0 {
                 precondition(model.flowUpdate == nil)
@@ -326,6 +348,7 @@ func test() throws {
     }
     try testAssistant()
     try testDistribution()
+    try testShield()
     print("OK")
 }
 if CommandLine.arguments.contains("--check") { try test() }

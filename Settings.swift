@@ -101,6 +101,7 @@ extension Model {
         guard !busy, !editing else { return }
         helpService = nil
         page = nil
+        showingShield = false
         chatting = false
         settingsTab = tab
         preferences = true
@@ -144,37 +145,49 @@ struct LoginOptions:View {
     let full:Bool
     var body:some View {
         Card {
-            if model.login == .requiresApproval {
-                Button(L("Разрешить запуск при входе в настройках macOS", "Allow launch at login in System Settings")) { SMAppService.openSystemSettingsLoginItems() }.frame(height:36).padding(.horizontal,13)
+            if !full {
+                HStack(spacing:14) {
+                    if model.login == .requiresApproval {
+                        Button(L("Разрешить запуск","Allow login")) { SMAppService.openSystemSettingsLoginItems() }
+                            .frame(maxWidth:.infinity)
+                    } else {
+                        Toggle(L("При входе","At login"),isOn:Binding(get:{model.login == .enabled},set:model.toggleLogin))
+                            .help(L("Запускать Flow при входе в macOS","Launch Flow at login"))
+                    }
+                    Divider().frame(height:19)
+                    Toggle(L("После сна","After sleep"),isOn:$model.wake)
+                        .help(L("Показывать панель после сна","Show panel after waking"))
+                }.frame(height:39).padding(.horizontal,13)
             } else {
-                Toggle(isOn:Binding(get:{model.login == .enabled},set:model.toggleLogin)) {
-                    Text(L("Запускать Flow при входе в macOS", "Launch Flow at login")).frame(maxWidth:.infinity,alignment:.leading)
-                }.frame(height:36).padding(.horizontal,13)
-            }
-            if full {
+                if model.login == .requiresApproval {
+                    Button(L("Разрешить запуск при входе в настройках macOS", "Allow launch at login in System Settings")) { SMAppService.openSystemSettingsLoginItems() }.frame(height:36).padding(.horizontal,13)
+                } else {
+                    Toggle(isOn:Binding(get:{model.login == .enabled},set:model.toggleLogin)) {
+                        Text(L("Запускать Flow при входе в macOS", "Launch Flow at login")).frame(maxWidth:.infinity,alignment:.leading)
+                    }.frame(height:36).padding(.horizontal,13)
+                }
                 Divider().padding(.leading,13)
                 Toggle(L("Открывать панель при запуске", "Show panel on launch"),isOn:$model.showOnLaunch).frame(height:36).padding(.horizontal,13)
+                Divider().padding(.leading,13)
+                Toggle(isOn:$model.wake) {
+                    VStack(alignment:.leading,spacing:3) {
+                        Text(L("Показывать панель после сна", "Show panel after waking"))
+                        Text(L("Подключения останутся без изменений.", "Connections will stay as they are.")).font(.caption).foregroundStyle(.secondary)
+                    }.frame(maxWidth:.infinity,alignment:.leading)
+                }.frame(height:46).padding(.horizontal,13)
             }
-            Divider().padding(.leading,13)
-            Toggle(isOn:$model.wake) {
-                VStack(alignment:.leading,spacing:3) {
-                    Text(L("Показывать панель после сна", "Show panel after waking"))
-                    Text(L("Подключения останутся без изменений.", "Connections will stay as they are.")).font(.caption).foregroundStyle(.secondary)
-                }.frame(maxWidth:.infinity,alignment:.leading)
-            }.frame(height:46).padding(.horizontal,13)
         }.toggleStyle(FlowSwitch()).font(.system(size:13))
     }
 }
 
 // A large NSSegmentedControl can request four times the widest translated
 // label, pushing the entire settings stack past the panel's trailing edge.
-private struct SettingsTabs: View {
+struct FlowTabs: View {
+    let labels:[String]
     @Binding var selection: Int
     @Namespace private var indicator
 
     var body: some View {
-        let labels = [L("Запуск","Startup"), L("Приложения","Apps"),
-                      L("Доступ","Access"), L("Версии","Updates")]
         HStack(spacing:0) {
             ForEach(labels.indices,id:\.self) { index in
                 let selected = index == selection
@@ -218,7 +231,8 @@ struct SettingsBody:View {
     @LocalState private var trusted = AXIsProcessTrusted()
     var body:some View {
         VStack(alignment:.leading,spacing:11) {
-            SettingsTabs(selection:$model.settingsTab)
+            FlowTabs(labels:[L("Запуск","Startup"),L("Приложения","Apps"),L("Доступ","Access"),L("Версии","Updates")],
+                     selection:$model.settingsTab)
             ScrollView(.vertical) {
                 VStack(alignment:.leading,spacing:10) {
                     switch model.settingsTab {

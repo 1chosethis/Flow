@@ -13,6 +13,8 @@ final class Model: ObservableObject {
     var flowTimer:Timer?
     @Published var installing:Product?
     let chat = SupportChat()
+    let shield = FlowShield()
+    @Published var showingShield = false
     @Published var chatting = false
     @Published var testing = Set<Service>()
     @Published var reports = [Service:Report]()
@@ -237,6 +239,9 @@ struct Panel: View {
             ZStack(alignment:.topLeading) {
                 if model.chatting {
                     ChatPane(model:model,chat:model.chat).transition(.offset(y:18).combined(with:.opacity))
+                } else if model.showingShield {
+                    ShieldPane(model:model,shield:model.shield)
+                        .transition(.offset(x:65).combined(with:.opacity))
                 } else if let page = model.page {
                     VStack(spacing:11) {
                         HStack(spacing:9) {
@@ -289,6 +294,7 @@ struct Panel: View {
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
             .animation(reduce ? nil:.smooth(duration:0.24),value:model.page)
+            .animation(reduce ? nil:.smooth(duration:0.24),value:model.showingShield)
             .animation(reduce ? nil:.smooth(duration:0.22),value:model.chatting)
             if !model.chatting {
             HStack {
@@ -296,7 +302,7 @@ struct Panel: View {
                 else if model.preferences { Text("Flow \(Preferences.version)  ·  \(Preferences.hardware)") }
                 else if model.page == nil {
                     Button(L("Настройки  ⌘,", "Settings  ⌘,")) { model.showPreferences() }.buttonStyle(PressStyle())
-                    if !model.visibleServices.isEmpty { Text(L("·  Нажми на статус для проверки", "·  Click a status to run a check")).lineLimit(1) }
+                    if !model.showingShield && !model.visibleServices.isEmpty { Text(L("·  Нажми на статус для проверки", "·  Click a status to run a check")).lineLimit(1) }
                 }
                 else { Text(model.interval == 0 ? L("Проверка вручную", "Manual checks") : L("Обновление статуса раз в \(model.interval) с", "Status updates every \(model.interval) s")) }
                 Spacer()
@@ -319,7 +325,7 @@ struct Panel: View {
                         Image(systemName:"square.grid.2x2").font(.title2).foregroundStyle(.secondary)
                         Text(L("Все сервисы скрыты", "All services are hidden")).font(.headline)
                         Button(L("Выбрать приложения", "Choose apps")) { model.showPreferences(tab:1) }
-                    }.frame(maxWidth:.infinity).frame(height:154)
+                    }.frame(maxWidth:.infinity).frame(height:148)
                 }
                 ForEach(model.visibleServices,id:\.self) { service in
                     if service != model.visibleServices.first { Divider().padding(.leading,56) }
@@ -332,19 +338,21 @@ struct Panel: View {
                                     Text(service.subtitle).font(.system(size:12)).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                            }.padding(.leading,13).frame(height:53).contentShape(Rectangle())
+                            }.padding(.leading,13).frame(height:50).contentShape(Rectangle())
                         }.buttonStyle(PressStyle())
                         if model.values[service]?.observation == .notInstalled {
                             InstallButton(model:model,product:Product(service))
                         } else { StatusButton(model:model,service:service) }
                         Button { select(service) } label: {
                             Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-                                .frame(width:29,height:53).contentShape(Rectangle())
+                                .frame(width:29,height:50).contentShape(Rectangle())
                         }.buttonStyle(PressStyle()).accessibilityLabel(L("Настройки \(service.rawValue)", "\(service.rawValue) settings"))
                     }.background(hovered == service ? accent.opacity(0.06) : .clear)
                     .animation(reduce ? nil:.easeOut(duration:0.16),value:hovered)
                     .onHover { hovered = $0 ? service : nil }
                 }
+                Divider().padding(.leading,56)
+                ShieldRow(shield:model.shield) { model.showingShield = true }
             }.clipShape(RoundedRectangle(cornerRadius:18,style:.continuous))
             LoginOptions(model:model,full:false)
             AskBar(chat:model.chat,model:model)
