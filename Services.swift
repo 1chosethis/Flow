@@ -1,5 +1,6 @@
 import AppKit
 import ServiceManagement
+import Darwin
 
 let fm = FileManager.default
 let home = fm.homeDirectoryForCurrentUser
@@ -36,17 +37,70 @@ struct Failure: LocalizedError {
     var errorDescription: String?
     init(_ message: String) { errorDescription = message }
 }
-func command(_ path: String, _ args: [String]) -> (Int32,String) {
+// Worker cancellation is shared with synchronous readiness probes on their own
+// queue; it never reaches unrelated processes or changes system settings.
+final class ProbeCancellation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stopped = false
+    func cancel() { lock.withLock { stopped = true } }
+    var cancelled:Bool { lock.withLock { stopped } }
+    private static let key = "local.flow.probeCancellation"
+    static var current:ProbeCancellation? { Thread.current.threadDictionary[key] as? ProbeCancellation }
+    func run<T>(_ work:() -> T) -> T {
+        let dictionary = Thread.current.threadDictionary, previous = dictionary[Self.key]
+        dictionary[Self.key] = self
+        defer { if let previous { dictionary[Self.key] = previous } else { dictionary.removeObject(forKey:Self.key) } }
+        return work()
+    }
+}
+func command(_ path: String, _ args: [String], timeout: TimeInterval = 8,
+             outputLimit:Int = 2_000_000, cancelled:() -> Bool = { false }) -> (Int32,String) {
+    let token = ProbeCancellation.current
+    func stopped() -> Bool { Task.isCancelled || token?.cancelled == true || cancelled() }
+    guard timeout > 0, outputLimit > 0, !stopped() else { return (-1,"") }
     let process = Process(), out = Pipe()
     process.executableURL = URL(fileURLWithPath:path)
     process.arguments = args
     process.standardOutput = out
     process.standardError = FileHandle.nullDevice
     process.standardInput = FileHandle.nullDevice
-    do { try process.run() } catch { return (-1, "") }
-    let data = out.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    return (process.terminationStatus,String(decoding:data,as:UTF8.self))
+    let readEnd = out.fileHandleForReading, writeEnd = out.fileHandleForWriting
+    defer { try? readEnd.close(); try? writeEnd.close() }
+    let fd = readEnd.fileDescriptor
+    let flags = fcntl(fd,F_GETFL)
+    guard flags >= 0, fcntl(fd,F_SETFL,flags | O_NONBLOCK) >= 0 else { return (-1,"") }
+    do { try process.run() } catch { return (-1,"") }
+    try? writeEnd.close()
+    let deadline = ProcessInfo.processInfo.systemUptime + timeout
+    var data = Data(), buffer = [UInt8](repeating:0,count:8192)
+    // A pipe may remain open in a child after its parent exits. Read only the
+    // available bytes, and never wait indefinitely for EOF or waitUntilExit().
+    while true {
+        if stopped() || ProcessInfo.processInfo.systemUptime >= deadline {
+            break
+        }
+        let count = buffer.withUnsafeMutableBytes { Darwin.read(fd,$0.baseAddress!,$0.count) }
+        if count > 0 {
+            if count > outputLimit - data.count { break }
+            data.append(contentsOf:buffer.prefix(count))
+            continue
+        }
+        if count < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR { break }
+        if !process.isRunning {
+            return (process.terminationStatus,String(decoding:data,as:UTF8.self))
+        }
+        Thread.sleep(forTimeInterval:0.015)
+    }
+    // Only the Process instance just launched by this call may be terminated.
+    if process.isRunning {
+        process.terminate()
+        let grace = ProcessInfo.processInfo.systemUptime + 0.2
+        while process.isRunning && ProcessInfo.processInfo.systemUptime < grace {
+            Thread.sleep(forTimeInterval:0.01)
+        }
+        if process.isRunning { _ = Darwin.kill(process.processIdentifier,SIGKILL) }
+    }
+    return (-1,"")
 }
 func vpnIDs(_ list: String) -> [String] {
     list.components(separatedBy:"\n").filter { $0.contains("VPN (su.ffg.happ)") }.compactMap {
@@ -74,7 +128,9 @@ extension Reading {
     init(_ state: Health, _ label: String, _ info: String, _ id: String = "") { self.init(state:state,label:label,info:info,identifier:id) }
 }
 func tgReading() -> Reading {
-    let lines = command("/usr/sbin/lsof",["-nP","-a","-c","TgWsProxy","-iTCP","-sTCP:LISTEN","-Fpcn"]).1.components(separatedBy:"\n")
+    let result = command("/usr/sbin/lsof",["-nP","-a","-c","TgWsProxy","-iTCP","-sTCP:LISTEN","-Fpcn"])
+    guard result.0 != -1 else { return Reading(.unknown,L("Нет данных","Unavailable"),L("Проверка порта не завершилась.","Port check did not finish.")) }
+    let lines = result.1.components(separatedBy:"\n")
     var matched = false
     for line in lines {
         if line.hasPrefix("p") { matched = false }
@@ -124,7 +180,9 @@ func readings(_ selected:[Service] = Service.allCases) -> [Service:Reading] {
     if selected.contains(.vpn) { record(.vpn,vpnReading()) }
     if selected.contains(.tg) { record(.tg,proxyStatus()) }
     if selected.contains(.zap) {
-        let zap = command("/bin/launchctl",["print",job]).1
+        let queried = command("/bin/launchctl",["print",job])
+        if queried.0 == -1 { record(.zap,Reading(.unknown,L("Нет данных","Unavailable"),L("Проверка службы не завершилась.","Service check did not finish."))); return results }
+        let zap = queried.1
         let active = results[.vpn]?.state == .up || vpnRoute(command("/sbin/route",["-n","get","default"]).1)
         let reading = zapReading(zap,command("/sbin/ifconfig",["utun50"]).0 == 0,vpnActive:active)
         record(.zap,zapStatusWithContext(reading))
@@ -181,8 +239,10 @@ struct ZapSettings: Equatable {
         catch { try previous.write(to:one,options:.atomic); throw error }
     }
 }
+func zapTestRunning() -> Bool { fm.fileExists(atPath:zapPrefs.appendingPathComponent("strategy-test-progress").path) }
 enum ZapAction: String { case restart, stop }
 func zapAction(_ action: ZapAction) -> Bool {
+    guard !zapTestRunning() else { return false }
     let script = zapRoot.appendingPathComponent(action.rawValue+".sh")
     for file in [zapRoot,script] {
         guard let attr = try? fm.attributesOfItem(atPath:file.path), (attr[.ownerAccountID] as? NSNumber)?.intValue == 0,
@@ -190,5 +250,5 @@ func zapAction(_ action: ZapAction) -> Bool {
               attr[.type] as? FileAttributeType == (file == zapRoot ? .typeDirectory : .typeRegular) else { return false }
     }
     let source = "do shell script \"/bin/sh '/Library/Application Support/ZapretMac/\(action.rawValue).sh'\" with administrator privileges"
-    return command("/usr/bin/osascript",["-e",source]).0 == 0
+    return command("/usr/bin/osascript",["-e",source],timeout:180).0 == 0
 }

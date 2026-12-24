@@ -19,6 +19,69 @@ struct VersionReport {
     }
 }
 
+private enum RelaunchOutcome {
+    case opened(NSRunningApplication)
+    case rejected
+    case indeterminate
+}
+@MainActor private func relaunch(_ destination:URL,ticket:UpdateHealthTicket) async -> RelaunchOutcome {
+    let config = NSWorkspace.OpenConfiguration()
+    config.createsNewApplicationInstance = true
+    config.arguments = ticket.arguments
+    return await withCheckedContinuation { continuation in
+        var resolved = false
+        func finish(_ value:RelaunchOutcome) {
+            guard !resolved else { return }
+            resolved = true
+            continuation.resume(returning:value)
+        }
+        NSWorkspace.shared.openApplication(at:destination,configuration:config) { app,error in
+            DispatchQueue.main.async {
+                if let app, error == nil { finish(.opened(app)) }
+                else if app == nil, error != nil { finish(.rejected) }
+                else { finish(.indeterminate) }
+            }
+        }
+        // A missing LaunchServices callback does not prove launch failure.
+        // Preserve both bundles instead of performing an unsafe rollback.
+        DispatchQueue.main.asyncAfter(deadline:.now()+20) { finish(.indeterminate) }
+    }
+}
+@MainActor private func isReplacement(_ app:NSRunningApplication,_ change:Placement) -> Bool {
+    app.processIdentifier != getpid() && app.bundleIdentifier == Product.flow.identifier &&
+        app.bundleURL?.resolvingSymlinksInPath().path == change.destination.resolvingSymlinksInPath().path
+}
+@MainActor private func startupHealthy(_ app:NSRunningApplication,_ change:Placement,_ ticket:UpdateHealthTicket) async -> Bool {
+    guard isReplacement(app,change) else { return false }
+    let deadline = ProcessInfo.processInfo.systemUptime + 15
+    while ProcessInfo.processInfo.systemUptime < deadline {
+        guard !app.isTerminated, change.installedUnchanged, !Task.isCancelled else { return false }
+        if ticket.matches(pid:app.processIdentifier) {
+            // Acknowledgement is sent after successful UI initialization; let
+            // the process survive one further main-loop interval before cleanup.
+            try? await Task.sleep(nanoseconds:1_000_000_000)
+            return !app.isTerminated && change.installedUnchanged && !Task.isCancelled &&
+                ticket.matches(pid:app.processIdentifier)
+        }
+        try? await Task.sleep(nanoseconds:150_000_000)
+    }
+    return false
+}
+@MainActor private func stopFailedLaunch(_ app:NSRunningApplication,_ change:Placement) async -> Bool {
+    guard isReplacement(app,change), change.installedUnchanged else { return false }
+    if app.isTerminated { return true }
+    guard app.terminate() else { return false }
+    let deadline = ProcessInfo.processInfo.systemUptime + 5
+    while ProcessInfo.processInfo.systemUptime < deadline && !app.isTerminated {
+        try? await Task.sleep(nanoseconds:150_000_000)
+    }
+    return app.isTerminated
+}
+@MainActor private func noOtherFlowRuns() -> Bool {
+    !NSRunningApplication.runningApplications(withBundleIdentifier:Product.flow.identifier)
+        .contains(where:{ $0.processIdentifier != getpid() && !$0.isTerminated })
+}
+
 extension Model {
     var flowUpdate:Release? {
         versions[.flow]?.flowUpdate(running:Preferences.version)
@@ -97,10 +160,10 @@ extension Model {
             note = L("Сначала проверь версии ещё раз.", "Check for updates again first.")
             return
         }
+        guard let operation = beginOperation() else { return }
         installing = product
-        busy = true
         Task {
-            defer { busy = false; installing = nil }
+            defer { endOperation(operation); installing = nil }
             do {
                 let release:Release
                 if let found = expected { release = found.release } else { release = try await Release.latest(product) }
@@ -111,23 +174,37 @@ extension Model {
                 }.value
                 guard existing == product.installed,
                       product == .flow || NSRunningApplication.runningApplications(withBundleIdentifier:product.identifier).isEmpty else {
-                    try? fm.removeItem(at:change.directory)
+                    change.discardPrepared()
                     throw Failure(L("Приложение переместили или запустили. Обнови список.", "The app moved or started. Refresh versions."))
                 }
                 do { try change.exchange() }
-                catch { try? fm.removeItem(at:change.directory); throw error }
+                catch { change.discardPrepared(); throw error }
                 if product == .flow {
-                    let config = NSWorkspace.OpenConfiguration()
-                    config.createsNewApplicationInstance = true
-                    do { _ = try await NSWorkspace.shared.openApplication(at:change.destination,configuration:config) }
-                    catch {
-                        try change.exchange()
-                        change.finish()
-                        throw Failure(L("macOS не открыла обновление. Прежняя версия восстановлена.", "macOS could not launch the update. Restored the previous version."))
+                    let ticket = UpdateHealthTicket(directory:change.directory.resolvingSymlinksInPath(),
+                                                    nonce:UUID(),version:release.version)
+                    let uncertain = Failure(L("Не удалось подтвердить запуск обновления. Прежняя копия сохранена в резервной папке. Не заменяй её, пока Flow запущен.","Could not confirm the updated app started. The previous copy is preserved in the backup folder. Do not replace it while Flow is running.")+" "+change.directory.path)
+                    let outcome = await relaunch(change.destination,ticket:ticket)
+                    switch outcome {
+                    case .opened(let app):
+                        if await startupHealthy(app,change,ticket) {
+                            ticket.removeAcknowledgement(pid:app.processIdentifier)
+                            guard change.installedUnchanged else { throw uncertain }
+                            change.finish()
+                            updateMayTerminate = true
+                            NSApp.terminate(nil)
+                            return
+                        }
+                        // Never stop a pre-existing instance or roll back files
+                        // under a process whose identity/termination is unknown.
+                        guard await stopFailedLaunch(app,change), noOtherFlowRuns(), change.installedUnchanged else { throw uncertain }
+                        ticket.removeAcknowledgement(pid:app.processIdentifier)
+                    case .rejected:
+                        guard noOtherFlowRuns(), change.installedUnchanged else { throw uncertain }
+                    case .indeterminate: throw uncertain
                     }
-                    change.finish()
-                    NSApp.terminate(nil)
-                    return
+                    try change.rollback()
+                    change.discardPrepared()
+                    throw Failure(L("Запуск обновления не подтверждён. Прежняя версия восстановлена.","The updated app did not confirm startup. The previous version has been restored."))
                 }
                 change.finish()
                 if product == .proxy, let hash = Product.proxyHash(change.destination) {

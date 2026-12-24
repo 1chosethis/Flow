@@ -122,7 +122,7 @@ extension ShieldResult {
     }
     var headline:String {
         if finding == .certificate { return title }
-        if let tunnel, !tunnel.ok { return tunnel.title }
+        if let tunnel, !tunnel.ok, !tunnel.uncertain || finding == .passed { return tunnel.title }
         if widespread { return L("Сбой на нескольких сайтах","Several sites are unreachable") }
         if let row = checks.first(where:{$0.restoredOnIPv6}) { return row.target.label+L(" отвечает по IPv6"," works via IPv6") }
         if selective { return L("Выборочный сбой соединения","Selective connection failure") }
@@ -132,7 +132,7 @@ extension ShieldResult {
     }
     var summary:String {
         if finding == .certificate { return advice }
-        if let tunnel, !tunnel.ok { return tunnelContrast ?? tunnel.help }
+        if let tunnel, !tunnel.ok, !tunnel.uncertain || finding == .passed { return tunnelContrast ?? tunnel.help }
         if widespread {
             return L("Сразу несколько сайтов недоступны обоими способами. Проверь вход в Wi-Fi и VPN, затем сравни с другой сетью. По одному Mac нельзя подтвердить аварию у провайдера.","Several sites failed both ways. Check Wi-Fi login and VPN, then compare another network. One Mac cannot confirm a provider outage.")
         }
@@ -184,20 +184,9 @@ func testPathReport() {
 // Keep the response body out of the pipe. Only curl's fixed-size write-out is read.
 // Stop in-flight requests as well as queued comparisons on cancellation.
 func runShieldCurl(_ args:[String]) -> (Int32,String) {
-    guard !Task.isCancelled else { return (-1,"") }
-    let task = Process(), pipe = Pipe(), done = DispatchSemaphore(value:0)
-    task.executableURL = URL(fileURLWithPath:"/usr/bin/curl")
-    task.arguments = args
-    task.standardInput = FileHandle.nullDevice
-    task.standardOutput = pipe
-    task.standardError = FileHandle.nullDevice
-    task.terminationHandler = { _ in done.signal() }
-    do { try task.run() } catch { return (-1,"") }
-    while done.wait(timeout:.now()+0.15) == .timedOut {
-        if Task.isCancelled {
-            if task.isRunning { task.terminate() }
-            return (-1,"")
-        }
-    }
-    return (task.terminationStatus,String(decoding:pipe.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self))
+    // Process lifetime is bounded separately from curl's own transfer timeout.
+    let limit = args.firstIndex(of:"--max-time").flatMap { i in
+        args.indices.contains(i+1) ? Double(args[i+1]) : nil
+    } ?? 6
+    return command("/usr/bin/curl",args,timeout:min(15,max(2,limit+2)),outputLimit:64*1024)
 }

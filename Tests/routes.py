@@ -18,9 +18,29 @@ func L(_ ru:String,_ en:String) -> String { en }
 """
 MAIN = r"""
 extension RouteWindow {
+    static func testPolicy() {
+        let route = SiteRoute("socks5://127.0.0.1:1080")!
+        let controller = RouteWindow(URL(string:"https://flow-check.example/")!,route)
+        let committed = WKWebView(frame:.zero)
+        controller.browser = committed
+        controller.initial = false
+        controller.failure(committed,URLError(.cancelled))
+        precondition(controller.browser === committed)
+        controller.failure(WKWebView(frame:.zero),URLError(.timedOut))
+        precondition(controller.browser === committed)
+        controller.failure(committed,URLError(.timedOut))
+        precondition(controller.browser === committed)
+        controller.initial = true
+        controller.blockedInitial(committed)
+        precondition(controller.browser == nil && controller.backup == nil)
+        precondition(SiteRoute("socks5://example.org:1080") == nil)
+        precondition(!SiteRoute.permitted(URL(string:"http://flow-check.example")))
+        print("Cancellation, stale callbacks, committed-page preservation and policy denial passed")
+        exit(0)
+    }
     static func test() {
         let args = CommandLine.arguments
-        open(host:"flow-check.invalid",primary:SiteRoute(args[1])!,backup:SiteRoute(args[2]))
+        open(host:"flow-check.example",primary:SiteRoute(args[1])!,backup:SiteRoute(args[2]))
         func poll() {
             guard let window = current else { exit(3) }
             if window.browser == nil {
@@ -33,13 +53,16 @@ extension RouteWindow {
     }
 }
 if CommandLine.arguments[1] == "--args" {
-    let args = SiteRoute(CommandLine.arguments[2])!.checkArguments("flow-check.invalid")!
+    let args = SiteRoute(CommandLine.arguments[2])!.checkArguments("flow-check.example")!
     print(String(decoding:try JSONEncoder().encode(args),as:UTF8.self))
     exit(0)
 }
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
-DispatchQueue.main.async { RouteWindow.test() }
+DispatchQueue.main.async {
+    if CommandLine.arguments[1] == "--policy" { RouteWindow.testPolicy() }
+    else { RouteWindow.test() }
+}
 app.run()
 """
 
@@ -98,7 +121,7 @@ def success(path, context, secure):
             sock.settimeout(10)
             with (context.wrap_socket(sock,server_side=True) if secure else sock) as client:
                 if secure:
-                    assert client.recv(4096).startswith(b"CONNECT flow-check.invalid:443 ")
+                    assert client.recv(4096).startswith(b"CONNECT flow-check.example:443 ")
                     client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
                 else:
                     hello = client.recv(2,socket.MSG_WAITALL)
@@ -106,7 +129,7 @@ def success(path, context, secure):
                     client.sendall(b"\x05\x00")
                     head = client.recv(5,socket.MSG_WAITALL)
                     assert head[:4] == b"\x05\x01\x00\x03"
-                    assert client.recv(head[4]+2,socket.MSG_WAITALL) == b"flow-check.invalid\x01\xbb"
+                    assert client.recv(head[4]+2,socket.MSG_WAITALL) == b"flow-check.example\x01\xbb"
                     client.sendall(b"\x05\x00\x00\x01\x7f\x00\x00\x01\x01\xbb")
                 left,right = socket.socketpair()
                 threading.Thread(target=origin,args=(right,),daemon=True).start()
@@ -138,7 +161,8 @@ def run():
         path = Path(directory)
         (path/"main.swift").write_text(src)
         subprocess.run(["xcrun","swiftc","-swift-version","5","-module-cache-path",str(root/".build/cache"),"main.swift","-o","test"],cwd=path,check=True)
-        (path/"test.cnf").write_text("[req]\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\n[ext]\nsubjectAltName=DNS:flow-check.invalid,IP:127.0.0.1\nbasicConstraints=critical,CA:TRUE\n")
+        subprocess.run([str(path/"test"),"--policy"],cwd=path,timeout=10,check=True)
+        (path/"test.cnf").write_text("[req]\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\n[ext]\nsubjectAltName=DNS:flow-check.example,IP:127.0.0.1\nbasicConstraints=critical,CA:TRUE\n")
         subprocess.run(["openssl","req","-config","test.cnf","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=127.0.0.1","-keyout","key.pem","-out","cert.pem"],cwd=path,check=True,stderr=subprocess.DEVNULL)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(path/"cert.pem",path/"key.pem")
@@ -154,7 +178,7 @@ def run():
             closed.bind(("127.0.0.1",0))
             missing = "socks5://127.0.0.1:"+str(closed.getsockname()[1])
             result = test(missing,socks)
-            assert "Backup" in result and b"flow-check.invalid\x01\xbb" in requests, requests
+            assert "Backup" in result and b"flow-check.example\x01\xbb" in requests, requests
         requests.clear()
         test(secure,socks)
         assert connections and all(x=="tls" for x in connections), connections

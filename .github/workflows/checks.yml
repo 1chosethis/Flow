@@ -1,0 +1,39 @@
+name: Flow checks for macOS
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flow-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build universal app and verify package
+        run: |
+          set -euo pipefail
+          zsh build.sh
+          codesign --verify --strict --verbose=2 build/Flow.app
+          xcrun lipo -verify_arch arm64 x86_64 build/Flow.app/Contents/MacOS/Flow
+          xcrun lipo -verify_arch arm64 x86_64 build/Flow.app/Contents/MacOS/FlowDNS
+      - name: Controlled offline regression tests
+        run: |
+          set -euo pipefail
+          sandbox-exec -p '(version 1)(allow default)(deny network*)' build/Flow.app/Contents/MacOS/Flow --check
+          sandbox-exec -p '(version 1)(allow default)(deny network*)' build/Flow.app/Contents/MacOS/Flow --check-schedule
+          python3 -B CommunityServer/test_server.py
+      - name: Loopback-only relay and response fixtures
+        run: |
+          set -euo pipefail
+          # Default relay fixture mode never registers DNS or contacts public resolvers.
+          python3 -B Tests/relay.py build/Flow.app
+          python3 -B Tests/status.py

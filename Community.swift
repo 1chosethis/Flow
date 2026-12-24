@@ -7,6 +7,35 @@ final class NoRedirect:NSObject,URLSessionTaskDelegate {
                     newRequest request:URLRequest,completionHandler:@escaping @Sendable (URLRequest?) -> Void) { completionHandler(nil) }
 }
 
+// Keep user-specified status servers from materializing an unbounded body.
+// All callers use an ephemeral, redirect-rejecting session; headers and body
+// must complete inside the resource timeout, and the byte cap is enforced
+// even when Content-Length is absent or misleading.
+enum BoundedStatusHTTP {
+    static func read(_ request:URLRequest,limit:Int) async -> Data? {
+        guard limit > 0 else { return nil }
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForResource = 8
+        config.timeoutIntervalForRequest = 8
+        let session = URLSession(configuration:config,delegate:NoRedirect(),delegateQueue:nil)
+        defer { session.invalidateAndCancel() }
+        do {
+            let (stream,response) = try await session.bytes(for:request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  http.url == request.url, response.expectedContentLength <= Int64(limit) else { return nil }
+            var body = Data()
+            for try await byte in stream {
+                guard !Task.isCancelled, body.count < limit else { return nil }
+                body.append(byte)
+            }
+            return body
+        } catch { return nil }
+    }
+}
+
 struct CommunityTotals:Decodable {
     let count:Int
     let failures:[Int]
@@ -24,12 +53,6 @@ struct CommunityTotals:Decodable {
         return info
     }
     static func request(_ url:URL,signals:String?) async -> Self? {
-        let config = URLSessionConfiguration.ephemeral
-        config.httpShouldSetCookies = false
-        config.urlCredentialStorage = nil
-        config.timeoutIntervalForResource = 8
-        let session = URLSession(configuration:config,delegate:NoRedirect(),delegateQueue:nil)
-        defer { session.invalidateAndCancel() }
         var request = URLRequest(url:url)
         if let signals {
             guard signals.count == 4 && signals.allSatisfy({"01".contains($0)}) else { return nil }
@@ -37,8 +60,7 @@ struct CommunityTotals:Decodable {
             request.httpBody = Data(signals.utf8)
             request.setValue("text/plain",forHTTPHeaderField:"Content-Type")
         }
-        guard let (data,response) = try? await session.data(for:request),
-              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard let data = await BoundedStatusHTTP.read(request,limit:8*1024) else { return nil }
         return read(data)
     }
 }

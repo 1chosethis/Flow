@@ -58,6 +58,10 @@ struct SiteRoute:Equatable {
         return [NSURLErrorTimedOut,NSURLErrorCannotFindHost,NSURLErrorCannotConnectToHost,
                 NSURLErrorNetworkConnectionLost,NSURLErrorDNSLookupFailed,NSURLErrorNotConnectedToInternet].contains(error.code)
     }
+    static func expectedCancellation(_ error:NSError) -> Bool {
+        (error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled) ||
+        (error.domain == "WebKitErrorDomain" && error.code == 102)
+    }
     static func permitted(_ url:URL?) -> Bool {
         guard let url, url.scheme == "https", url.user == nil, url.password == nil, url.port == nil,
               let host = url.host, SiteCheck.domain(host) == host.lowercased() else { return false }
@@ -160,7 +164,7 @@ struct RoutePane:View {
             }
             if !status.isEmpty { Text(status).font(.callout.weight(.medium)) }
             Text(L("«Проверить» опросит оба прокси. Откроется главная страница по HTTPS. Если оба прокси недоступны, прямого повтора не будет. Используй свой HTTPS-прокси или локальный SOCKS5 с доверенным выходом. Адреса сохраняются только по кнопке «Запомнить».","Check tests both proxies. Only the HTTPS homepage opens. No direct retry when proxies fail. Use your own HTTPS proxy or local SOCKS5 with a trusted upstream. Remember saves only proxy addresses.")).foregroundStyle(.secondary)
-            Text(L("Оператор видит соединение и объём данных. Как он их учитывает, зависит от тарифа.","Your ISP sees the connection and volume. Billing depends on the plan.")).foregroundStyle(.secondary)
+            Text(L("Используй только внешние имена: Flow проверяет их форму, а не публичность конечного IP. Прокси сам разрешает имя. Оператор видит соединение и объём данных.","Use external hostnames only: Flow validates their syntax, not the public reachability of the final IP. The proxy resolves the hostname. Your ISP sees connection and volume.")).foregroundStyle(.secondary)
         }.font(.callout).fixedSize(horizontal:false,vertical:true)
         .onChange(of:first) { _ in saved = false; status = "" }.onChange(of:second) { _ in saved = false; status = "" }
         .onChange(of:shield.routeHost) { _ in status = "" }
@@ -187,6 +191,7 @@ struct RoutePane:View {
     private var alternate = false
     private let message = NSTextField(wrappingLabelWithString:"")
     private var timer:Task<Void,Never>?
+    private var activeNavigation:WKNavigation?
     private var label:String { alternate ? L("Резерв","Backup") : L("Основной","Primary") }
     static func open(host:String,primary:SiteRoute,backup:SiteRoute?) {
         guard let url = URL(string:"https://"+host+"/"), SiteRoute.permitted(url) else { return }
@@ -216,6 +221,7 @@ struct RoutePane:View {
         }
     }
     private func discard() {
+        activeNavigation = nil
         timer?.cancel(); timer = nil
         browser?.navigationDelegate = nil
         browser?.stopLoading()
@@ -244,21 +250,23 @@ struct RoutePane:View {
         window.contentView?.addSubview(view)
         timer = Task { @MainActor [weak self,weak view] in
             do { try await Task.sleep(nanoseconds:15_000_000_000) } catch { return }
-            guard let self, let view, self.browser === view else { return }
+            guard let self, let view, self.browser === view, self.initial else { return }
             self.failure(view,URLError(.timedOut))
         }
-        view.load(URLRequest(url:homepage,timeoutInterval:14))
+        activeNavigation = view.load(URLRequest(url:homepage,timeoutInterval:14))
     }
     private func failure(_ view:WKWebView,_ error:Error) {
         guard browser === view else { return }
         let ns = error as NSError
+        // A superseded or intentionally denied navigation is not a route
+        // failure. It must not discard an already usable WebView.
+        guard !SiteRoute.expectedCancellation(ns) else { return }
         if initial && SiteRoute.retryable(ns), let next = backup {
             backup = nil
             alternate = true
             load(next)
             return
         }
-        discard()
         let text:String
         if ns.domain == NSURLErrorDomain && (-1206 ... -1200).contains(ns.code) {
             text = L("Не удалось проверить защищённое соединение. Проверь часы Mac и сертификаты прокси и сайта. Не обходи предупреждение.","Secure connection failed. Check your clock and the proxy and site certificates. Do not bypass warnings.")
@@ -266,23 +274,74 @@ struct RoutePane:View {
             text = L("Проверь адрес и порт прокси. Для SOCKS5 запусти локальный клиент. Открой Flow Shield и попробуй снова.","Check the proxy address and port. Start the local client for SOCKS5. Reopen Flow Shield to retry.")
         }
         message.stringValue = label+" · "+ns.domain+" \(ns.code)\n\n"+text
+        if initial { discard() }
+        else {
+            // Keep committed content intact on subsequent failures; no
+            // fallback or reload of a potentially state-changing request.
+            window.title = "Flow · "+label+" · "+(view.url?.host ?? "")+" · "+L("Ошибка загрузки","Load failed")
+            view.toolTip = text
+        }
     }
-    func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error) { failure(webView,error) }
-    func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error) { failure(webView,error) }
-    func webView(_ webView:WKWebView,didCommit navigation:WKNavigation!) {
+    private func failure(_ view:WKWebView,navigation:WKNavigation?,error:Error) {
+        guard browser === view else { return }
+        let ns = error as NSError
+        // Fail closed on an initial trust error, even if WebKit supplies no
+        // navigation identity. Other stale callbacks must not affect the new page.
+        let trust = ns.domain == NSURLErrorDomain && (-1206 ... -1200).contains(ns.code)
+        guard navigation === activeNavigation || (initial && trust) else { return }
+        failure(view,error)
+    }
+    private func blockedInitial(_ view:WKWebView) {
+        guard browser === view, initial else { return }
+        // A rejected redirect/download is intentional policy, not a timeout
+        // eligible for backup. Keep the explicit explanation visible.
+        backup = nil
+        discard()
+        message.stringValue = L("Переход отменён: требуется поддерживаемая страница по HTTPS без пользовательского порта и учётных данных.","Navigation blocked: use a supported HTTPS page without a custom port or URL credentials.")
+    }
+    func webView(_ webView:WKWebView,didStartProvisionalNavigation navigation:WKNavigation!) {
         guard browser === webView else { return }
+        activeNavigation = navigation
+    }
+    func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error) {
+        failure(webView,navigation:navigation,error:error)
+    }
+    func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error) {
+        failure(webView,navigation:navigation,error:error)
+    }
+    func webView(_ webView:WKWebView,didCommit navigation:WKNavigation!) {
+        guard browser === webView, navigation === activeNavigation else { return }
         initial = false; backup = nil
         timer?.cancel()
         window.title = "Flow · "+label+" · "+(webView.url?.host ?? "")
+        webView.toolTip = nil
         webView.isHidden = false
     }
     func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping (WKNavigationActionPolicy)->Void) {
+        guard browser === webView else { decisionHandler(.cancel); return }
         let allowed = SiteRoute.permitted(action.request.url) && action.targetFrame != nil && !action.shouldPerformDownload
+        let blocked = !allowed && action.targetFrame?.isMainFrame == true && initial
+        if blocked { backup = nil; timer?.cancel() }
         decisionHandler(allowed ? .allow : .cancel)
+        if blocked {
+            // Leave the callback before removing the web view.
+            DispatchQueue.main.async { [weak self,weak webView] in
+                if let webView { self?.blockedInitial(webView) }
+            }
+        }
     }
     func webView(_ webView:WKWebView,decidePolicyFor response:WKNavigationResponse,decisionHandler:@escaping (WKNavigationResponsePolicy)->Void) {
+        guard browser === webView else { decisionHandler(.cancel); return }
+        let blocked = !response.canShowMIMEType && response.isForMainFrame && initial
+        if blocked { backup = nil; timer?.cancel() }
         decisionHandler(response.canShowMIMEType ? .allow : .cancel)
+        if blocked {
+            DispatchQueue.main.async { [weak self,weak webView] in
+                if let webView { self?.blockedInitial(webView) }
+            }
+        }
     }
+
 }
 
 func testSiteRoute() {
@@ -298,6 +357,8 @@ func testSiteRoute() {
     precondition(SiteRoute.retryable(URLError(.cannotConnectToHost) as NSError))
     precondition(!SiteRoute.retryable(URLError(.serverCertificateUntrusted) as NSError))
     precondition(!SiteRoute.retryable(URLError(.cancelled) as NSError))
+    precondition(SiteRoute.expectedCancellation(URLError(.cancelled) as NSError))
+    precondition(!SiteRoute.expectedCancellation(URLError(.serverCertificateUntrusted) as NSError))
     precondition(!SiteRoute.permitted(URL(string:"file:///tmp")))
     precondition(!SiteRoute.permitted(URL(string:"http://example.org")))
     if #available(macOS 14,*) {

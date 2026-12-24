@@ -18,7 +18,7 @@ struct SiteCheck {
         let labels = host.components(separatedBy:".")
         guard labels.count >= 2, host.count <= 253,
               let suffix = labels.last, suffix.range(of:"^[a-z][a-z0-9-]+$",options:.regularExpression) != nil,
-              !["local","localhost","internal","test","home","lan","onion","arpa"].contains(suffix),
+              !["local","localhost","internal","test","home","lan","onion","arpa","invalid","localdomain","alt","corp"].contains(suffix),
               labels.allSatisfy({ $0.range(of:"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",options:.regularExpression) != nil })
         else { return nil }
         return host
@@ -95,6 +95,7 @@ struct SiteCheckPane:View {
     }
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
+            Text(L("Не вводи внутренние или конфиденциальные имена. Запрос к выбранному DoH отправит имя сайта; публичность конечного IP не подтверждается.","Do not enter private or confidential hostnames. The selected DoH provider receives the hostname; public IP reachability is not verified.")).font(.caption).foregroundStyle(.secondary)
             HStack {
                 TextField(L("Адрес сайта или ссылка","Site address or URL"),text:$address)
                     .textFieldStyle(.roundedBorder).disabled(running).onSubmit(check)
@@ -106,7 +107,7 @@ struct SiteCheckPane:View {
                 RouteButton(shield:shield,host:SiteCheck.domain(address) ?? "").disabled(running)
             }
             if invalid {
-                Text(L("Укажи публичный домен, например github.com. Без логина и номера порта.","Enter a public domain such as github.com without a login or port.")).foregroundStyle(.orange)
+                Text(L("Укажи внешнее DNS-имя, например github.com, без логина и порта. Flow проверяет форму имени, но не публичность конечного IP.","Enter an external DNS name such as github.com without a login or port. Flow checks hostname syntax, not whether the final IP is public.")).foregroundStyle(.orange)
             }
             if let report {
                 Card {

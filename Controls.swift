@@ -98,20 +98,38 @@ enum TrayCommand {
 extension Model {
     func menuCommand(_ command: TrayCommand) {
         let target = command.service
+        guard !busy, !shield.changingRelay else { return }
+        if command == .test && zapTestRunning() { note = L("Тест ZapretMac уже выполняется.","ZapretMac is already testing."); return }
         guard AXIsProcessTrusted() else {
             let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
             _ = AXIsProcessTrustedWithOptions([key:true] as CFDictionary)
             note = L("Для команды «\(command.titles.last ?? "")» через меню \(target.rawValue) разреши Flow универсальный доступ в настройках конфиденциальности macOS. Затем повтори команду. Можно вызвать её и из значка \(target.rawValue).", "To run “\(command.titles.last ?? "")” from the \(target.rawValue) menu, allow Flow in System Settings → Privacy & Security → Accessibility. Try again or use the \(target.rawValue) menu bar icon.")
             return
         }
+        guard let operation = beginOperation() else { return }
+        clearChecks()
+        var awaitingLaunch = false
+        func fail(_ message:String) {
+            guard ownsOperation(operation) else { return }
+            endOperation(operation)
+            note = message
+            refresh()
+        }
         func send(_ app:NSRunningApplication) {
-            guard app.bundleIdentifier == target.id else { return }
+            guard ownsOperation(operation) else { return }
+            awaitingLaunch = false
+            guard app.bundleIdentifier == target.id, !app.isTerminated else {
+                fail(L("Приложение уже закрыто.","The app has already quit.")); return
+            }
+            if command == .test && zapTestRunning() {
+                fail(L("Тест ZapretMac уже выполняется.","ZapretMac is already testing.")); return
+            }
             let pid = app.processIdentifier
-            busy = true
             DispatchQueue.global(qos:.userInitiated).async {
                 let ok = command.perform(pid:pid)
                 DispatchQueue.main.async {
-                    self.busy = false
+                    guard self.ownsOperation(operation) else { return }
+                    self.endOperation(operation)
                     if !ok { self.note = L("Меню \(target.rawValue) недоступно. Выбери «\(command.titles.last ?? "")» под его значком в строке меню.", "The \(target.rawValue) menu is unavailable. Choose “\(command.titles.last ?? "")” from its menu bar icon.") }
                     self.refresh()
                 }
@@ -119,20 +137,47 @@ extension Model {
         }
         if let app = NSRunningApplication.runningApplications(withBundleIdentifier:target.id).first { send(app) }
         else if let url = target.url {
+            awaitingLaunch = true
             NSWorkspace.shared.openApplication(at:url,configuration:.init()) { app,_ in
                 DispatchQueue.main.asyncAfter(deadline:.now()+1.3) {
-                    if let app { send(app) } else { self.note = L("Не удалось открыть \(target.rawValue).", "Couldn’t open \(target.rawValue).") }
+                    guard self.ownsOperation(operation) else { return }
+                    if let app { send(app) } else { fail(L("Не удалось открыть \(target.rawValue).", "Couldn’t open \(target.rawValue).")) }
                 }
             }
-        } else { note = L("Не найдено приложение \(target.rawValue).", "Couldn’t find \(target.rawValue).") }
+            // Bound the wait for LaunchServices before invoking any command.
+            // The first callback owns the next phase; a later callback cannot
+            // act after the operation has ended.
+            DispatchQueue.main.asyncAfter(deadline:.now()+18) {
+                if self.ownsOperation(operation) && awaitingLaunch {
+                    fail(L("Приложение не открылось вовремя.","The app did not open in time."))
+                }
+            }
+        } else { fail(L("Не найдено приложение \(target.rawValue).", "Couldn’t find \(target.rawValue).")) }
     }
     func showFile(_ url:URL) {
         guard fm.fileExists(atPath:url.path), NSWorkspace.shared.open(url) else { note = L("Файл или папка пока недоступны.", "File or folder unavailable."); return }
     }
     func exitTray(_ service:Service) {
+        if service == .zap && zapTestRunning() { note = L("Дождись завершения теста ZapretMac.","Wait for the ZapretMac test to finish."); return }
+        guard let operation = beginOperation() else { return }
         let apps = NSRunningApplication.runningApplications(withBundleIdentifier:service.id)
-        guard apps.count == 1, apps[0].terminate() else { note = L("Приложение закрыто или не отвечает. Если значок виден, выбери «Выход» в его меню.", "The app is closed or unresponsive. If its icon is visible, choose Quit from its menu."); return }
-        DispatchQueue.main.asyncAfter(deadline:.now()+1) { self.refresh() }
+        guard apps.count == 1, apps[0].terminate() else {
+            endOperation(operation)
+            note = L("Приложение закрыто или не отвечает. Если значок виден, выбери «Выход» в его меню.", "The app is closed or unresponsive. If its icon is visible, choose Quit from its menu.")
+            return
+        }
+        clearChecks()
+        func wait(_ remaining:Int) {
+            guard ownsOperation(operation) else { return }
+            if apps[0].isTerminated || remaining == 0 {
+                endOperation(operation)
+                if !apps[0].isTerminated { note = L("Приложение не завершилось вовремя.","The app did not quit in time.") }
+                refresh()
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.15) { wait(remaining-1) }
+        }
+        wait(40)
     }
 }
 struct ZapPane: View {
@@ -143,14 +188,19 @@ struct ZapPane: View {
     @LocalState private var confirmTest = false
     @LocalState private var version = ""
     @LocalState private var runningTest = false
+    private func checkTest() -> Bool {
+        runningTest = zapTestRunning()
+        if runningTest { model.note = L("Дождись завершения теста ZapretMac.","Wait for the ZapretMac test to finish.") }
+        return !runningTest
+    }
     var body: some View {
         let state = model.values[.zap]?.state
         VStack(alignment:.leading,spacing:9) {
             HStack(spacing:8) {
                 Button(state == .up ? L("Перезапустить", "Restart") : L("Запустить", "Start")) {
-                    model.action(.zap) { zapAction(.restart) }
+                    if checkTest() { model.action(.zap) { zapAction(.restart) } }
                 }.buttonStyle(.borderedProminent).disabled(config != saved || runningTest)
-                Button(L("Остановить…", "Stop…")) { confirmStop = true }.disabled(runningTest || state == .down)
+                Button(L("Остановить…", "Stop…")) { if checkTest() { confirmStop = true } }.disabled(runningTest || state == .down)
                 Spacer()
                 Button("ZapretMac ↗") { model.open(.zap) }
             }.controlSize(.regular)
@@ -173,6 +223,7 @@ struct ZapPane: View {
                         Text(config == saved ? L("Используются настройки ZapretMac", "Using ZapretMac settings") : L("Применить при следующем запуске", "Apply at next launch")).font(.caption).foregroundStyle(.secondary)
                         Spacer()
                         Button(L("Сохранить", "Save")) {
+                            guard checkTest(), !model.busy else { return }
                             do {
                                 guard saved == ZapSettings() else { throw Failure(L("Настройки изменились в ZapretMac. Открой раздел заново.", "Settings have changed in ZapretMac. Reopen this section.")) }
                                 try config.save()
@@ -185,7 +236,7 @@ struct ZapPane: View {
                 }.padding(11).disabled(runningTest)
             }
             Card {
-                ActionRow("speedometer",L("Тест стратегий", "Test strategies"),runningTest ? L("Идёт тест", "Testing") : L("Через ZapretMac", "Via ZapretMac")) { confirmTest = true }.disabled(runningTest || config != saved)
+                ActionRow("speedometer",L("Тест стратегий", "Test strategies"),runningTest ? L("Идёт тест", "Testing") : L("Через ZapretMac", "Via ZapretMac")) { if checkTest() { confirmTest = true } }.disabled(runningTest || config != saved)
                 ActionRow("doc.text",L("Отчёт о тесте", "Test report")) { model.showFile(zapPrefs.appendingPathComponent("strategy-test.txt")) }
                 ActionRow("folder",L("Открыть списки", "Open lists")) { model.showFile(zapPrefs.appendingPathComponent("lists")) }
                 ActionRow("power",L("Выйти из ZapretMac", "Quit ZapretMac"),L("Версия ", "Version ")+version,danger:true) { model.exitTray(.zap) }.disabled(runningTest)
@@ -195,17 +246,21 @@ struct ZapPane: View {
             }
         }.onAppear {
             saved = ZapSettings(); config = saved
+            runningTest = zapTestRunning()
             version = Service.zap.url.flatMap{ Bundle(url:$0)?.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String } ?? "—"
         }.onReceive(model.$date) { _ in
-            runningTest = fm.fileExists(atPath:zapPrefs.appendingPathComponent("strategy-test-progress").path)
+            runningTest = zapTestRunning()
             if config == saved && !runningTest { saved = ZapSettings(); config = saved }
+        }.onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { _ in
+            let next = zapTestRunning()
+            if next != runningTest { runningTest = next }
         }
         .alert(L("Остановить ZapretMac?", "Stop ZapretMac?"),isPresented:$confirmStop) {
-            Button(L("Остановить", "Stop"),role:.destructive) { model.action(.zap) { zapAction(.stop) } }
+            Button(L("Остановить", "Stop"),role:.destructive) { if checkTest() { model.action(.zap) { zapAction(.stop) } } }
             Button(L("Отмена", "Cancel"),role:.cancel) {}
         } message: { Text(L("Служба и её автозапуск будут выключены. Для восстановления нажми «Запустить».", "This turns off the service and automatic startup. Choose Start to turn it back on.")) }
         .alert(L("Запустить тест стратегий?", "Test strategies?"),isPresented:$confirmTest) {
-            Button(L("Запустить тест", "Run test")) { model.menuCommand(.test) }
+            Button(L("Запустить тест", "Run test")) { if checkTest() { model.menuCommand(.test) } }
             Button(L("Отмена", "Cancel"),role:.cancel) {}
         } message: { Text(L("ZapretMac временно переключает стратегии и перезапускает службу. На время теста связь может прерваться. Для чистого результата отключи VPN. Для выбора команды в меню нужен универсальный доступ.", "ZapretMac will switch strategies and restart the service. Connections may drop during the test. Disconnect the VPN for a clearer result. This menu command requires Accessibility access.")) }
     }

@@ -1,6 +1,6 @@
 # Flow for macOS
 
-[Русский](README.md) · [Build notes in Russian](docs/BUILD.md) · [Windows](https://github.com/1chosethis/Flow-Windows) · [Arch Linux](https://github.com/1chosethis/Flow-Arch)
+[**Download Flow 1.1.0 for Mac**](https://github.com/1chosethis/Flow/releases/download/v1.1.0/Flow-1.1.0-macOS-universal.zip) · [SHA-256](https://github.com/1chosethis/Flow/releases/download/v1.1.0/SHA256SUMS.txt) · [Русский](README.md) · [Build notes in Russian](docs/BUILD.md) · [Windows](https://github.com/1chosethis/Flow-Windows) · [Arch Linux](https://github.com/1chosethis/Flow-Arch)
 
 Flow brings Happ, TG WS Proxy and ZapretMac together in the macOS menu bar. Click an app name to manage it or its status to investigate a connection problem.
 
@@ -9,7 +9,15 @@ Flow brings Happ, TG WS Proxy and ZapretMac together in the macOS menu bar. Clic
   <img src="docs/images/startup-en.png" width="46%" alt="Flow startup and language settings">
 </p>
 
-## Flow 1.0.0 · A second route for websites
+## Flow 1.1.0 · Reliability and privacy
+
+Service DNS failover now covers only the explicitly listed Apple, YouTube, Discord and GitHub zones. Other names remain with existing macOS/VPN resolvers. Relay deadlines and overload handling, DNS privacy, proxy navigation, stale diagnostics, wake handling, and update/rollback checks were improved.
+
+Before upgrading from 1.0.0, turn off the old automatic DNS protection if it was enabled. After installing 1.1.0, enable the new scoped service deliberately if needed. If Flow shows **Check DNS scope**, the old registration has not been confirmed to use the new scope. A universal binary is available for Apple Silicon and Intel, ad-hoc signed; it is not Developer ID signed or notarized. The revised privileged service registration, VPN/profile interaction and physical Intel runtime still require separate testing.
+
+[Release notes (Russian)](docs/RELEASE.md) · [Changelog (Russian)](CHANGELOG.md)
+
+## A second route for websites
 
 On macOS 14 or later, open **Flow Shield → Protection → Open via proxy**. Enter a site and your own HTTPS CONNECT proxy, such as `https://proxy.example.org:443`, or a running local SOCKS5 client such as `socks5://127.0.0.1:1080`. Replace the examples with real endpoints. Credentials and subscription links are not accepted.
 
@@ -17,7 +25,9 @@ On macOS 14 or later, open **Flow Shield → Protection → Open via proxy**. En
 
 This feature requires your own endpoint. It does not route other apps. SOCKS5 alone does not provide encryption. Your provider can see connection metadata and traffic volume. Flow cannot guarantee access or change how data is billed.
 
-<img src="docs/images/route-en.png" width="426" alt="Proxy window settings">
+<img src="docs/images/route-en.png" width="426" alt="Proxy window settings from Flow 1.0.0">
+
+Screenshots show the 1.0.0 interface with demonstration data; 1.1.0 updates explanations and error handling.
 
 ## Flow Shield
 
@@ -26,17 +36,19 @@ Use the pulse icon to compare recent checks, view events or consult GitHub and D
 **Connected to Wi-Fi but a site will not load?** Open **Flow Shield**. You can run both checks without installing any other apps or changing your network settings.
 
 - **Network → Check** compares Apple, YouTube, Discord and GitHub using your Mac’s settings and an encrypted DNS lookup (DoH). DNS turns a name like `github.com` into a network address. If the first column shows DNS and the second shows OK, retry. A repeated difference suggests a lookup problem but does not prove tampering. Click a row for details.
-- **Test a site** checks the HTTPS homepage of a domain. Paths and query parameters are discarded. The selected DNS service receives the hostname. The site sees the connecting IP address.
-- **DNS protection** offers automatic failover for system DNS or a separate macOS profile. The profile can cover just the four services and related domains, or all domains. It has no automatic failover.
+- **Test a site** checks the HTTPS homepage of a domain. Paths and query parameters are discarded. The selected DNS service receives the hostname. Use only external names: Flow validates the hostname syntax, not the public reachability of its IP. Do not enter internal or confidential names. The site sees the connecting IP address.
+- **DNS protection** offers automatic failover only for the explicitly listed Apple, YouTube, Discord and GitHub zones in 1.1.0. Other names remain with existing macOS/VPN resolvers. A separate macOS profile can cover only these zones or, as an explicit risk choice, all names; the latter may share internal names with a public provider and disrupt LAN/VPN lookup. Profiles have no automatic failover.
 
 <p align="center">
   <img src="docs/images/shield-check-en.png" width="46%" alt="Sample results comparing system and encrypted DNS for GitHub">
-  <img src="docs/images/shield-dns-en.png" width="46%" alt="Automatic DNS protection and the separate manual test controls">
+  <img src="docs/images/panel-en.png" width="46%" alt="Flow 1.0.0 dashboard example">
 </p>
 
-**Automatic protection is off by default.** Remove any old Flow DNS profile first. Turn on **Automatic DNS protection**, allow Flow under Login Items in System Settings, then return to Flow and click Check. The service stays active after you quit Flow. Use the same switch to turn it off before moving or removing the app.
+The images above show 1.0.0 demonstration data; the narrower DNS scope in 1.1.0 is described here, not in the older screenshot.
 
-When macOS sends a lookup to Flow, the service asks Quad9 over HTTPS. If the request fails, it tries Cloudflare, then Google. The primary provider regains priority after 45 seconds. A valid “domain does not exist” reply does not trigger failover. If all providers fail, the service returns an error. Turn protection off to restore the previous DNS setup. The provider receives domain names. Flow does not keep a DNS history.
+**Service DNS protection is off by default.** Version 1.1.0 limits the daemon to known public service zones, not all DNS. Remove any old Flow DNS profile first. After updating, turn on **Service DNS protection**, allow Flow under Login Items in System Settings, then return to Flow and click Check. The service stays active after you quit Flow. Use the same switch to turn it off before moving or removing the app.
+
+When macOS sends a lookup for an allowed service zone to Flow, the daemon asks Quad9 over HTTPS. Other names are refused by the daemon and remain with the existing macOS resolvers under scoped registration. If the request fails, it tries Cloudflare, then Google. The primary provider regains priority after 45 seconds. A valid “domain does not exist” reply does not trigger failover. If all providers fail, the service returns a prompt error while providers are cooling down; there is no plaintext fallback in the daemon. The revised privileged registration has not been tested on a real macOS DNS configuration. Turn protection off to restore the previous DNS setup. The provider receives domain names. Flow does not keep a DNS history.
 
 VPNs and custom resolvers can bypass system DNS. Changing DNS cannot guarantee access to a site. Failover was tested in isolation on a Mac.
 
@@ -52,9 +64,9 @@ The conversation stays in memory for up to eight exchanges. Clear it with the tr
 
 ## Getting started
 
-**Flow 1.0.0** targets macOS 13 or later on Apple Silicon and Intel. Tested on Apple Silicon running macOS 27.2.1. The build checks that every bundled Mach-O file includes arm64 and x86_64. Testing on physical Intel hardware and macOS 13 is pending.
+**Flow 1.1.0** targets macOS 13 or later on Apple Silicon and Intel. Build and regression checks were run on Apple Silicon. The build checks that every bundled Mach-O file includes arm64 and x86_64. Testing on physical Intel hardware and macOS 13 is pending.
 
-1. [Download the universal ZIP](https://github.com/1chosethis/Flow/releases/download/v1.0.0/Flow-1.0.0-macOS-universal.zip), extract it into Applications and open Flow. To build locally, run `zsh build.sh` and then `build/Flow.app/Contents/MacOS/Flow --check` with Swift 6.2+ and the macOS 26+ SDK.
+1. [Download the universal ZIP](https://github.com/1chosethis/Flow/releases/download/v1.1.0/Flow-1.1.0-macOS-universal.zip), extract it into Applications and open Flow. To build locally, run `zsh build.sh` and then `build/Flow.app/Contents/MacOS/Flow --check` with Swift 6.2+ and the macOS 26+ SDK.
 2. Click **Install** next to a missing client. Flow installs [TG WS Proxy](https://github.com/Flowseal/tg-ws-proxy) and [ZapretMac](https://github.com/Flowseal/zapret-mac-discord-youtube) from official releases and lets you choose the [Mac App Store](https://apps.apple.com/app/id6504287215?platform=mac) or [GitHub](https://github.com/Happ-proxy/happ-desktop/releases/latest) for Happ. Open each client once to complete setup. ZapretMac 1.1.2 requires macOS 14+. Bring your own subscription for Happ.
 3. Open Flow from the menu bar. Click the blue logo or press `⌘,` in the panel. Use **Apps** to hide unused clients or choose an installed application. Choose **Startup → Flow language** for English, Russian or Match macOS. Other system languages default to English.
 4. Click **Check** to test visible services. Click a red result for details, recovery steps and a retry button.
@@ -63,7 +75,7 @@ The conversation stays in memory for up to eight exchanges. Clear it with the tr
 
 ### If macOS blocks Flow
 
-Use these steps only if **Apple can’t verify Flow** or macOS can’t identify the developer. This build has an ad hoc signature and lacks Developer ID signing and Apple notarization. Proceed only if you trust the [download source](https://github.com/1chosethis/Flow/releases) and have verified the ZIP. To check the file in Downloads, run `shasum -a 256 ~/Downloads/Flow-1.0.0-macOS-universal.zip` in Terminal. Compare the result with [SHA256SUMS.txt](https://github.com/1chosethis/Flow/releases/download/v1.0.0/SHA256SUMS.txt). Stop if the hashes differ.
+Use these steps only if **Apple can’t verify Flow** or macOS can’t identify the developer. This build has an ad hoc signature and lacks Developer ID signing and Apple notarization. Proceed only if you trust the [download source](https://github.com/1chosethis/Flow/releases) and have verified the ZIP. To check the file in Downloads, run `shasum -a 256 ~/Downloads/Flow-1.1.0-macOS-universal.zip` in Terminal. Compare the result with [SHA256SUMS.txt](https://github.com/1chosethis/Flow/releases/download/v1.1.0/SHA256SUMS.txt). Stop if the hashes differ.
 
 1. Unzip the download, move **Flow.app** to **Applications** and double-click it. Click **Done** in the alert.
 2. Open **Apple menu → System Settings → Privacy & Security** and scroll down to **Security**.

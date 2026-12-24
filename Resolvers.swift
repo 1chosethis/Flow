@@ -25,3 +25,38 @@ enum RelayConfig {
     static let suffix = "flow-shield.test"
     static let plist = "local.flow.networkpanel.dnsrelay.plist"
 }
+
+// A finite supplemental resolver is safer than a whole-system catch-all.
+// Only these public service zones and the synthetic local health-check zone
+// are registered. Other lookups remain with the existing macOS resolvers.
+extension RelayConfig {
+    static let publicScopesByService:[String:[String]] = [
+        "Apple":["www.apple.com"],
+        "YouTube":["youtube.com","youtu.be","ytimg.com","googlevideo.com"],
+        "Discord":["discord.com","discord.gg","discordapp.com","discordapp.net"],
+        "GitHub":["github.com","githubusercontent.com","githubassets.com"]
+    ]
+    static let publicScopes = publicScopesByService.values.flatMap{$0}.sorted()
+    static let matchDomains = publicScopes + [suffix]
+    // Let a pre-existing resolver for the same, or a more-specific, zone
+    // win rather than overriding a scoped VPN or corporate configuration.
+    static let matchOrder = 300_000
+    static let queryBudget:TimeInterval = 4.4
+    static func covers(_ name:String) -> Bool {
+        publicScopes.contains { name == $0 || name.hasSuffix("."+$0) }
+    }
+    static func registration(port:Int) -> [String:Any] {
+        [
+            "ServerAddresses":["127.0.0.1"],"ServerPort":port,
+            "SupplementalMatchDomains":matchDomains,
+            "SupplementalMatchOrders":Array(repeating:matchOrder,count:matchDomains.count),
+            "SupplementalMatchDomainsNoSearch":true,
+            "SearchOrder":matchOrder,"ServerTimeout":6
+        ]
+    }
+    static func matchesRegistration(_ dns:[String:Any]) -> Bool {
+        dns["ServerAddresses"] as? [String] == ["127.0.0.1"] &&
+        (dns["ServerPort"] as? Int).map{ (1...65535).contains($0) } == true &&
+        Set(dns["SupplementalMatchDomains"] as? [String] ?? []) == Set(matchDomains)
+    }
+}

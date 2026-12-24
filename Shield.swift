@@ -6,13 +6,7 @@ extension WebProbe {
     static let shieldTargets:[WebProbe] = [.apple,.youtube,.discord,.github]
     // Keep the profile limited to the tested services and their asset hosts.
     var domains:[String] {
-        switch url {
-        case Self.github.url: return ["github.com","githubusercontent.com","githubassets.com"]
-        case Self.youtube.url: return ["youtube.com","youtu.be","ytimg.com","googlevideo.com"]
-        case Self.discord.url: return ["discord.com","discord.gg","discordapp.com","discordapp.net"]
-        case Self.apple.url: return ["www.apple.com"]
-        default: return []
-        }
+        return RelayConfig.publicScopesByService[label] ?? []
     }
     var homepage:URL? {
         guard let host = URL(string:url)?.host, !domains.isEmpty else { return nil }
@@ -124,6 +118,7 @@ struct ShieldProbe {
         fetch(target,via:resolver,head:false)
     }
     static func fetch(_ target:WebProbe,via resolver:SecureResolver? = nil,head:Bool,ipv6:Bool = false,interface:String? = nil) -> Self {
+        guard !Task.isCancelled else { return Self(-1,0) }
         var args = ["-q","--silent",ipv6 ? "--ipv6":"--ipv4","--noproxy","*","--max-time","6","--max-filesize","262144",
                     "--output","/dev/null","--write-out",Self.format + (interface == nil ? "" : "|%{local_ip}")]
         if let interface {
@@ -143,12 +138,15 @@ struct ShieldProbe {
             let local = String(raw[raw.index(after:separator)...])
             output = String(raw[..<separator])
             if code == 0 || !local.isEmpty {
-                guard TunnelAudit.owns(local,command("/sbin/ifconfig",[interface]).1) else { return Self(45,0) }
+                let (status,listing) = command("/sbin/ifconfig",[interface],timeout:3,outputLimit:32_000)
+                guard status == 0, TunnelAudit.owns(local,listing) else { return Self(45,0) }
             }
         }
         return parse(code,output) { ip in
             let family = ipv6 ? "-inet6" : "-inet"
-            return ShieldRoute.classify(command("/sbin/route",["-n","get",family,ip]).1)
+            // Post-request routing table estimate, not proof of the socket or DNS path.
+            let (status,output) = command("/sbin/route",["-n","get",family,ip],timeout:2,outputLimit:32_000)
+            return status == 0 ? ShieldRoute.classify(output) : .unknown
         }
     }
 }

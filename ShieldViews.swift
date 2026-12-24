@@ -175,7 +175,7 @@ struct NetworkReport:View {
                 }
             }
         }.controlSize(.small)
-        Text(L("Нажми на сайт для подробностей. Маршрут указан для macOS.","Click a site for stages and timings. Route refers to the macOS request."))
+        Text(L("Нажми на сайт для подробностей. Маршрут — оценка таблицы macOS после запроса; маршрут DNS не подтверждён.","Click a site for details. Route is estimated from macOS routing after the request; the DNS route is unverified."))
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true).padding(.horizontal,4)
     }
     func chip(_ sample:ShieldProbe,_ ok:Bool) -> some View {
@@ -225,7 +225,7 @@ struct ProbeDetails:View {
                 technical("macOS",primary)
                 technical(provider.rawValue+" · DoH",secure)
                 if let ipv6 { technical("IPv6",ipv6) }
-                Text(L("DNS, TCP и TLS показывают длительность этапа. Время HTTP входит в итог. Прочерк означает, что замера нет. Маршрут до узла не определяет страну или тариф.","DNS, TCP and TLS show stage durations. HTTP time is included in the total. A dash means no measurement. Routes cannot establish country or billing."))
+                Text(L("DNS, TCP и TLS показывают длительность этапа. Время HTTP входит в итог. Прочерк означает, что замера нет. Маршрут — оценка после запроса, а не подтверждение пути DNS; он не определяет страну или тариф.","DNS, TCP and TLS show stage durations. HTTP time is included in the total. A dash means no measurement. Routes cannot establish country or billing."))
                     .fixedSize(horizontal:false,vertical:true)
             }.font(.caption).frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,6)
         }.font(.callout).padding(.horizontal,5)

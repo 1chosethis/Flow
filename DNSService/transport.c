@@ -34,8 +34,8 @@ static size_t collect(char *input, size_t size, size_t n, void *ptr) {
 }
 
 // Exclusive worker IDs keep TLS connections reusable without sharing active handles.
-int exchangeDNS(int worker, const char *endpoint, const char *bootstrap, const uint8_t *query, int count, uint8_t *result) {
-    if (worker < 0 || worker >= 12) return 0;
+int exchangeDNS(int worker, const char *endpoint, const char *bootstrap, const uint8_t *query, int count, int timeout_ms, uint8_t *result) {
+    if (worker < 0 || worker >= 12 || timeout_ms < 100 || timeout_ms > 1400) return 0;
     CURL *c = handles[worker];
     if (!c) c = handles[worker] = curl_easy_init();
     if (!c) return 0;
@@ -52,8 +52,8 @@ int exchangeDNS(int worker, const char *endpoint, const char *bootstrap, const u
     SET(NOSIGNAL, 1L);
     SET(SSL_VERIFYPEER, 1L);
     SET(SSL_VERIFYHOST, 2L);
-    SET(CONNECTTIMEOUT_MS, 1100L);
-    SET(TIMEOUT_MS, 1700L);
+    SET(CONNECTTIMEOUT_MS, (long)(timeout_ms < 1000 ? timeout_ms : 1000));
+    SET(TIMEOUT_MS, (long)timeout_ms);
     SET(HTTPHEADER, headers);
     SET(POSTFIELDSIZE, (long)count);
     SET(POSTFIELDS, query);

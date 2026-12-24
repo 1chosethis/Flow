@@ -2,6 +2,27 @@ import AppKit
 import SwiftUI
 import Combine
 
+// One lifecycle wake, two independent effects. Clicking the status item may
+// suppress the cosmetic reopening, but must not suppress network resume.
+final class WakeWork {
+    private var panel:DispatchWorkItem?
+    private var resume:DispatchWorkItem?
+    func cancelPanel() { panel?.cancel(); panel = nil }
+    func cancelAll() {
+        cancelPanel()
+        resume?.cancel()
+        resume = nil
+    }
+    func schedule(on queue:DispatchQueue = .main,after delay:TimeInterval = 0.85,
+                  resume resumeBlock:@escaping () -> Void,show panelBlock:@escaping () -> Void) {
+        cancelAll()
+        let wake = DispatchWorkItem(block:resumeBlock), reopen = DispatchWorkItem(block:panelBlock)
+        resume = wake; panel = reopen
+        queue.asyncAfter(deadline:.now()+delay,execute:wake)
+        queue.asyncAfter(deadline:.now()+delay,execute:reopen)
+    }
+}
+
 final class Delegate: NSObject, NSApplicationDelegate {
     let model = Model()
     var item: NSStatusItem!
@@ -18,7 +39,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     var timer: Timer?
     var intervalSubscription:AnyCancellable?
     var shieldSubscription:AnyCancellable?
-    var wakeTask: DispatchWorkItem?
+    let wakeWork = WakeWork()
     let preview = CommandLine.arguments.contains("--preview")
     func applicationDidFinishLaunching(_ notification: Notification) {
         makeWindow()
@@ -70,7 +91,15 @@ final class Delegate: NSObject, NSApplicationDelegate {
         model.shield.start()
         Task { @MainActor in model.pollFlow() }
         NotificationCenter.default.addObserver(self,selector:#selector(localeChanged),name:NSLocale.currentLocaleDidChangeNotification,object:nil)
-        if model.showOnLaunch {
+        if let ticket = UpdateHealthTicket.fromLaunch(CommandLine.arguments,bundle:Bundle.main.bundleURL,version:Preferences.version) {
+            // Acknowledge only after the window/status item were created and
+            // the new main run loop survived normal startup.
+            DispatchQueue.main.asyncAfter(deadline:.now()+1.5) { [weak self] in
+                guard let self, self.window != nil, self.item?.button != nil else { return }
+                _ = ticket.acknowledge(pid:getpid())
+                if self.model.showOnLaunch { self.firstShow() }
+            }
+        } else if model.showOnLaunch {
             DispatchQueue.main.asyncAfter(deadline:.now()+0.18) { self.firstShow() }
         }
     }
@@ -102,7 +131,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         model.shield.suspend()
         model.chat.clear()
         model.chatting = false
-        wakeTask?.cancel()
+        wakeWork.cancelAll()
         model.clearChecks()
         motionID += 1
         stopLink?()
@@ -120,20 +149,16 @@ final class Delegate: NSObject, NSApplicationDelegate {
         }
     }
     @objc func woke() {
-        wakeTask?.cancel()
         model.clearChecks()
         stage.renewGlass()
-        let task = DispatchWorkItem { [weak self] in
+        wakeWork.schedule(resume:{ [weak self] in self?.model.shield.resume() },show:{ [weak self] in
             guard let self else { return }
-            self.model.shield.resume()
             self.reposition()
             self.stage.renewGlass()
             guard self.model.wake else { return }
             if !self.model.busy && self.window.attachedSheet == nil && !self.model.editing { self.model.page = nil; self.model.showingShield = false; self.model.preferences = false }
             self.show()
-        }
-        wakeTask = task
-        DispatchQueue.main.asyncAfter(deadline:.now()+0.85,execute:task)
+        })
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {
         // A menu-bar click already owns this interaction. Do not let AppKit replay it.
@@ -141,6 +166,14 @@ final class Delegate: NSObject, NSApplicationDelegate {
         return false
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool { false }
+    func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
+        guard preview || model.canQuit else {
+            model.note = L("Дождись завершения операции перед выходом из Flow.","Wait for the current operation to finish before quitting Flow.")
+            return .terminateCancel
+        }
+        return .terminateNow
+    }
+
     func snapshot(_ index:Int) {
         if CommandLine.arguments.contains("--chat-preview") {
             if index == 1 {
@@ -232,6 +265,87 @@ final class Delegate: NSObject, NSApplicationDelegate {
             self.snapshot(index+1)
         }
     }
+}
+
+// These regressions use only local fixtures; no service, real application,
+// credentials, network or UserDefaults changes are needed.
+func testArchitecture() throws {
+    var order = ObservationOrder()
+    precondition(order.accept(.tg,2))
+    precondition(!order.accept(.tg,1))
+    precondition(order.accept(.vpn,1))
+    precondition(order.accept(.tg,3) && !order.accept(.tg,2))
+    var lease = OperationLease()
+    precondition(lease.begin(allowed:false) == nil)
+    let owned = lease.begin()!
+    precondition(lease.begin() == nil && !lease.end(UUID()) && lease.owner == owned)
+    precondition(lease.end(owned) && lease.owner == nil)
+
+    let queue = DispatchQueue(label:"flow.wake.fixture")
+    let woke = DispatchSemaphore(value:0), opened = DispatchSemaphore(value:0)
+    let wake = WakeWork()
+    wake.schedule(on:queue,after:0.06,resume:{ woke.signal() },show:{ opened.signal() })
+    wake.cancelPanel()
+    precondition(woke.wait(timeout:.now()+1) == .success)
+    precondition(opened.wait(timeout:.now()+0.15) == .timedOut)
+    wake.schedule(on:queue,after:0.06,resume:{ woke.signal() },show:{ opened.signal() })
+    wake.cancelAll()
+    precondition(woke.wait(timeout:.now()+0.15) == .timedOut)
+    precondition(opened.wait(timeout:.now()+0.15) == .timedOut)
+
+    let reply = command("/usr/bin/printf",["%s","fixture"],timeout:1,outputLimit:128)
+    precondition(reply.0 == 0 && reply.1 == "fixture")
+    let start = ProcessInfo.processInfo.systemUptime
+    precondition(command("/bin/sleep",["2"],timeout:0.08).0 == -1)
+    precondition(ProcessInfo.processInfo.systemUptime-start < 1.5)
+    precondition(command("/usr/bin/printf",["%s",String(repeating:"x",count:1024)],timeout:1,outputLimit:16).0 == -1)
+    let cancel = ProbeCancellation()
+    queue.asyncAfter(deadline:.now()+0.05) { cancel.cancel() }
+    let cancelled = cancel.run { command("/bin/sleep",["2"],timeout:5) }
+    precondition(cancelled.0 == -1 && cancel.cancelled)
+    precondition(command("/usr/bin/printf",["%s","still usable"],timeout:1).1 == "still usable")
+
+    let temporary = fm.temporaryDirectory.appendingPathComponent("flow-lifecycle-test-"+UUID().uuidString)
+    try fm.createDirectory(at:temporary,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+    defer { try? fm.removeItem(at:temporary) }
+    let root = temporary.resolvingSymlinksInPath()
+    func fixture() throws -> Placement {
+        let parent = root.appendingPathComponent(UUID().uuidString)
+        let dest = parent.appendingPathComponent("Flow.app"), staging = parent.appendingPathComponent(".flow-update-"+UUID().uuidString)
+        let candidate = staging.appendingPathComponent("Flow.app")
+        try fm.createDirectory(at:dest,withIntermediateDirectories:true)
+        try fm.createDirectory(at:staging,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+        try fm.createDirectory(at:candidate,withIntermediateDirectories:false)
+        try Data("old".utf8).write(to:dest.appendingPathComponent("version"))
+        try Data("new".utf8).write(to:candidate.appendingPathComponent("version"))
+        return Placement(destination:dest,candidate:candidate,replaced:true,original:DirectoryIdentity.of(dest)!,
+                         prepared:DirectoryIdentity.of(candidate)!,staging:DirectoryIdentity.of(staging)!)
+    }
+    let normal = try fixture()
+    try normal.exchange()
+    precondition(normal.installedUnchanged && readLineAt(normal.destination.appendingPathComponent("version")) == "new")
+    let ticket = UpdateHealthTicket(directory:normal.directory,nonce:UUID(),version:"9.0.0")
+    let launched = UpdateHealthTicket.fromLaunch(ticket.arguments,bundle:normal.destination,version:ticket.version)
+    precondition(launched?.nonce == ticket.nonce && !ticket.matches(pid:123))
+    precondition(UpdateHealthTicket.fromLaunch([UpdateHealthTicket.option,"../outside",ticket.nonce.uuidString,"9.0.0"],bundle:normal.destination,version:ticket.version) == nil)
+    precondition(ticket.acknowledge(pid:123))
+    precondition(ticket.matches(pid:123) && !ticket.matches(pid:124) && !ticket.acknowledge(pid:123))
+    ticket.removeAcknowledgement(pid:123)
+    try normal.rollback()
+    normal.discardPrepared()
+    precondition(readLineAt(normal.destination.appendingPathComponent("version")) == "old")
+    precondition(!fm.fileExists(atPath:normal.directory.path))
+
+    let stale = try fixture()
+    try stale.exchange()
+    let moved = stale.destination.deletingLastPathComponent().appendingPathComponent("moved-new")
+    try fm.moveItem(at:stale.destination,to:moved)
+    try fm.createDirectory(at:stale.destination,withIntermediateDirectories:false)
+    try Data("unrelated".utf8).write(to:stale.destination.appendingPathComponent("version"))
+    do { try stale.rollback(); fatalError("Stale update rolled back an unrelated bundle") } catch {}
+    stale.discardPrepared()
+    precondition(readLineAt(stale.destination.appendingPathComponent("version")) == "unrelated")
+    precondition(readLineAt(stale.candidate.appendingPathComponent("version")) == "old")
 }
 
 func test() throws {
@@ -372,6 +486,7 @@ func test() throws {
     }
     try testAssistant()
     try testDistribution()
+    try testArchitecture()
     try testShield()
     testPathReport()
     testNetworkAudit()

@@ -36,7 +36,8 @@ jobs:
           cd build
           codesign --verify --strict --verbose=2 Flow.app
           xcrun lipo -archs Flow.app/Contents/MacOS/Flow
-          Flow.app/Contents/MacOS/Flow --check
+          sandbox-exec -p '(version 1)(allow default)(deny network*)' Flow.app/Contents/MacOS/Flow --check
+          sandbox-exec -p '(version 1)(allow default)(deny network*)' Flow.app/Contents/MacOS/Flow --check-schedule
       - name: Package and verify
         run: |
           set -euo pipefail
@@ -51,7 +52,8 @@ jobs:
           shasum -a 256 -c SHA256SUMS.txt
           ditto -xk "$file" test-unpacked
           codesign --verify --strict test-unpacked/Flow.app
-          test-unpacked/Flow.app/Contents/MacOS/Flow --check
+          sandbox-exec -p '(version 1)(allow default)(deny network*)' test-unpacked/Flow.app/Contents/MacOS/Flow --check
+          sandbox-exec -p '(version 1)(allow default)(deny network*)' test-unpacked/Flow.app/Contents/MacOS/Flow --check-schedule
       - name: Publish a new release
         env:
           STABLE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release Flow stable ') }}

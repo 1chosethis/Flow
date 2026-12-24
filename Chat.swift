@@ -9,8 +9,12 @@ final class SupportChat:ObservableObject {
     @Published var draft = ""
     @Published var turns = [Turn]()
     private var dialogue = SupportDialogue()
+    private var worker:ProbeCancellation?
     var waiting:Bool { turns.last.map { $0.answer == nil } ?? false }
+    func invalidatePending() { if worker != nil { clear() } }
     func clear() {
+        worker?.cancel()
+        worker = nil
         draft = ""
         turns = []
         dialogue = SupportDialogue()
@@ -34,31 +38,37 @@ final class SupportChat:ObservableObject {
             return
         }
         let current = dialogue, visible = model.visibleServices, reports = model.reports, generation = model.checkID
+        let token = ProbeCancellation()
+        worker = token
         // A model instance only lives for one request. Never send user input to a shell or URL.
         DispatchQueue.global(qos:.userInitiated).async {
-            var next = current
-            let answer:SupportAnswer
-            if let url = Bundle.main.url(forResource:"Assistant",withExtension:"plist"),
-               let net = try? IntentNet.load(url) {
-                switch next.route(input,net:net) {
-                case .reply(var reply):
-                    if let s = reply.target, !visible.contains(s) { reply.settings = true }
-                    answer = reply
-                case .check(let q):
-                    if visible.contains(q.service) {
-                        answer = SupportAnswer.inspect(q,recent:reports[q.service],includeVPN:visible.contains(.vpn))
-                    } else {
-                        answer = SupportAnswer(title:L("Сервис скрыт","Service hidden"),steps:[L("В настройках Flow → «Приложения» включи \(q.service.rawValue) и повтори вопрос.", "Enable \(q.service.rawValue) in Flow settings → Apps and ask again.")],target:q.service,settings:true)
+            token.run {
+                guard !token.cancelled else { return }
+                var next = current
+                let answer:SupportAnswer
+                if let url = Bundle.main.url(forResource:"Assistant",withExtension:"plist"),
+                   let net = try? IntentNet.load(url) {
+                    switch next.route(input,net:net) {
+                    case .reply(var reply):
+                        if let s = reply.target, !visible.contains(s) { reply.settings = true }
+                        answer = reply
+                    case .check(let q):
+                        if visible.contains(q.service) {
+                            answer = SupportAnswer.inspect(q,recent:reports[q.service],includeVPN:visible.contains(.vpn))
+                        } else {
+                            answer = SupportAnswer(title:L("Сервис скрыт","Service hidden"),steps:[L("В настройках Flow → «Приложения» включи \(q.service.rawValue) и повтори вопрос.", "Enable \(q.service.rawValue) in Flow settings → Apps and ask again.")],target:q.service,settings:true)
+                        }
                     }
+                } else {
+                    answer = SupportAnswer(title:L("Модель недоступна","Model unavailable"),steps:[L("Переустанови Flow из полного архива. Диагностика по нажатию на статус по-прежнему доступна.","Reinstall Flow from the complete archive. You can still click a status for diagnostics.")])
                 }
-            } else {
-                answer = SupportAnswer(title:L("Модель недоступна","Model unavailable"),steps:[L("Переустанови Flow из полного архива. Диагностика по нажатию на статус по-прежнему доступна.","Reinstall Flow from the complete archive. You can still click a status for diagnostics.")])
-            }
-            DispatchQueue.main.async { [next] in
-                guard self.turns.last?.id == turn.id else { return }
-                guard model.checkID == generation else { self.clear(); return }
-                self.dialogue = next
-                self.turns[self.turns.count-1].answer = answer
+                DispatchQueue.main.async { [next] in
+                    guard self.worker === token, !token.cancelled, self.turns.last?.id == turn.id else { return }
+                    self.worker = nil
+                    guard model.checkID == generation else { self.clear(); return }
+                    self.dialogue = next
+                    self.turns[self.turns.count-1].answer = answer
+                }
             }
         }
     }

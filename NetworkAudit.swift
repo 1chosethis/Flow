@@ -15,15 +15,17 @@ struct TunnelAudit {
         }
     }
     static func device(_ id:String) -> String? {
-        let source = command("/usr/sbin/scutil",["--nc","status",id]).1
-        guard source.hasPrefix("Connected") else { return nil }
+        guard !Task.isCancelled else { return nil }
+        let (code,source) = command("/usr/sbin/scutil",["--nc","status",id],timeout:3,outputLimit:64_000)
+        guard code == 0, source.hasPrefix("Connected") else { return nil }
         let names = source.split(separator:"\n").compactMap { line -> String? in
             let fields = line.split(whereSeparator:{$0.isWhitespace})
             guard fields.count == 3, fields[0] == "InterfaceName", valid(String(fields[2])) else { return nil }
             return String(fields[2])
         }
-        guard let name = names.first, Set(names).count == 1,
-              command("/sbin/ifconfig",[name]).1.contains("<UP,") else { return nil }
+        guard let name = names.first, Set(names).count == 1 else { return nil }
+        let (status,listing) = command("/sbin/ifconfig",[name],timeout:3,outputLimit:64_000)
+        guard status == 0, listing.contains("<UP,") else { return nil }
         return name
     }
     static func run(_ reading:Reading) -> Self {
@@ -56,19 +58,19 @@ struct TunnelAudit {
     }
     var ok:Bool { samples.count == 2 && evidence.allSatisfy { $0.pass == true } }
     var certificate:Bool { samples.contains(where:{$0.certificate}) }
-    var uncertain:Bool { samples.isEmpty || samples.contains(where:{$0.code == 45 || $0.code < 0}) }
-    var bothFailed:Bool { samples.count == 2 && samples.allSatisfy(\.transportFailure) }
+    var uncertain:Bool { samples.isEmpty || samples.contains(where:{!$0.certificate && ($0.code == 45 || $0.code < 0 || $0.stage == .dns || $0.stage == .unknown)}) }
+    var bothFailed:Bool { !uncertain && samples.count == 2 && samples.allSatisfy(\.transportFailure) }
     var title:String {
         if certificate { return L("VPN · ошибка сертификата","VPN · certificate error") }
         if uncertain { return L("Не удалось проверить туннель Happ","Happ tunnel unverified") }
-        if ok { return L("Apple и GitHub ответили через Happ","Apple and GitHub responded via Happ") }
+        if ok { return L("Apple и GitHub ответили по HTTPS через Happ","Apple and GitHub HTTPS responded via Happ") }
         if bothFailed { return L("Happ подключён, оба теста не прошли","Happ is connected, both checks failed") }
         return L("Happ · неожиданный ответ","Happ · unexpected response")
     }
     var help:String {
         if let problem = samples.first(where:{$0.certificate}) { return problem.guidance }
-        if uncertain { return L("Не удалось подтвердить маршрут через Happ. Проверь подключение в Happ и повтори через минуту.","Couldn’t confirm the Happ route. Check Happ and retry in a minute.") }
-        if ok { return L("Два сайта ответили. Другие приложения могут использовать свои маршруты.","Both sites responded. Other apps may use different routes.") }
+        if uncertain { return L("Не удалось подтвердить маршрут HTTPS через Happ. Системный DNS и маршрут самого запроса имён не проверяются как часть туннеля. Проверь Happ и повтори.","Couldn’t confirm the HTTPS route through Happ. The system DNS path is not verified as part of this tunnel test. Check Happ and retry.") }
+        if ok { return L("HTTPS-соединения привязаны к интерфейсу Happ. DNS проверяется через системный резолвер; его туннельный маршрут не подтверждён. Другие приложения могут использовать свои маршруты.","HTTPS connections were bound to the Happ interface. DNS used the system resolver; its tunnel route is unverified. Other apps may use different routes.") }
         if bothFailed {
             if samples.allSatisfy({$0.code == 6}) { return samples[0].guidance }
             return L("Проверь, открываются ли сайты в Safari. Если тоже нет, выбери другой сервер в Happ и нажми «Повторить».","Try the sites in Safari. If they also fail, choose another Happ server and retry.")
@@ -173,16 +175,9 @@ struct StatusBulletin:Identifiable {
         return summary.status.indicator != "none" || summary.incidents.contains { $0.status != "resolved" }
     }
     static func fetch(_ source:Source) async -> Self {
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForResource = 8
-        config.httpShouldSetCookies = false
-        config.urlCredentialStorage = nil
-        let session = URLSession(configuration:config,delegate:NoRedirect(),delegateQueue:nil)
-        defer { session.invalidateAndCancel() }
         var incident:Bool?
         if let url = URL(string:"https://"+source.host+"/api/v2/summary.json"),
-           let (data,response) = try? await session.data(from:url),
-           let http = response as? HTTPURLResponse, http.statusCode == 200, http.url == url {
+           let data = await BoundedStatusHTTP.read(URLRequest(url:url),limit:512*1024) {
             incident = decode(data)
         }
         return Self(source:source,incident:incident)
@@ -271,6 +266,8 @@ func testNetworkAudit() {
     precondition(TunnelAudit.owns("192.0.2.1","inet 192.0.2.1 --> 192.0.2.2"))
     precondition(!TunnelAudit.owns("192.0.2.2","inet 192.0.2.1 --> 192.0.2.2"))
     precondition(TunnelAudit(samples:[]).uncertain && TunnelAudit(samples:[ShieldProbe(45,0),good]).uncertain)
+    precondition(TunnelAudit(samples:[ShieldProbe(6,0),ShieldProbe(6,0)]).uncertain)
+    precondition(!TunnelAudit(samples:[ShieldProbe(6,0),ShieldProbe(6,0)]).bothFailed)
     report.tunnel = TunnelAudit(samples:[bad,bad])
     precondition(!report.healthy && report.tunnelContrast != nil)
     report.tunnel = TunnelAudit(samples:[good,ShieldProbe(0,403)])

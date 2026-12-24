@@ -142,11 +142,12 @@ struct ShieldPane:View {
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in shield.refreshRelay() }
         .onChange(of:shield.checking) { checking in if !checking { shield.refreshRelay() } }
         .alert(item:$plan) { choice in
+            let danger = choice.allDomains ? L("\n\nВНИМАНИЕ: профиль для всех имён может отправлять внутренние DNS-имена внешнему провайдеру и нарушать LAN/VPN. Для обычной защиты выбери ограниченный профиль.","\n\nWARNING: the all-domain profile may share internal DNS names with an external provider and interfere with LAN/VPN resolution. The scoped profile is safer.") : ""
             let detail = L("macOS попросит подтвердить неподписанный профиль Flow DNS. Он заменит прежний профиль Flow, если он есть. Запросы имён будут получать указанные сервисы.",
                            "macOS will ask you to approve an unsigned Flow DNS profile. It replaces any previous Flow profile. The listed providers will receive DNS queries.")
             let followUp = choice.retry.isEmpty ? "" : L("\n\nFlow повторит проверку проблемных сайтов до четырёх раз.","\n\nFlow will recheck the affected sites up to four times.")
             return Alert(title:Text(L("Включить DNS через HTTPS?","Enable DNS over HTTPS?")),
-                         message:Text(choice.summary+"\n\n"+detail+followUp),
+                         message:Text(choice.summary+"\n\n"+detail+danger+followUp),
                          primaryButton:.default(Text(L("Открыть профиль","Open profile"))) { openProfile(choice) },
                          secondaryButton:.cancel(Text(L("Отмена","Cancel"))))
         }
@@ -237,7 +238,7 @@ struct ShieldPane:View {
                 }.padding(.horizontal,12).frame(height:34)
             }
             hint(shield.allDomains
-                 ? L("После установки профиля macOS будет запрашивать адреса всех сайтов по HTTPS.","Once installed, the profile uses DNS over HTTPS for all sites.")
+                 ? L("ВНИМАНИЕ: этот отдельный профиль действует на все имена и может передавать внутренние имена внешнему DNS, нарушить доступ к локальной сети/VPN. Выбирай только при осознанной необходимости; безопаснее ограниченный режим.","WARNING: this separate profile covers all names, may send private names to an external DNS provider and interfere with LAN/VPN lookup. Choose only deliberately; the scoped option is safer.")
                  : L("Профиль включит DNS через HTTPS для GitHub, YouTube, Discord и www.apple.com.",
                      "Enable encrypted DNS for GitHub, YouTube, Discord and www.apple.com."))
             Card {

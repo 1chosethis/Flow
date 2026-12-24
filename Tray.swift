@@ -239,7 +239,7 @@ extension Delegate {
     }
     @objc func toggle() {
         lastPress = CACurrentMediaTime()
-        wakeTask?.cancel()
+        wakeWork.cancelPanel()
         if wantsPanel { hide() } else { show() }
     }
     func hide() {

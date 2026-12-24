@@ -5,6 +5,30 @@ private typealias ViewState<Value> = SwiftUI.State<Value>
 final class HelpPresenter: ObservableObject {
     @Published var service: Service?
 }
+// Requests are ordered at the time of observation, not completion. A slow scan
+// may update only the services for which it is still the newest observation.
+struct ObservationOrder {
+    private var last = [Service:UInt64]()
+    mutating func accept(_ service:Service,_ sequence:UInt64) -> Bool {
+        guard sequence >= (last[service] ?? 0) else { return false }
+        last[service] = sequence
+        return true
+    }
+}
+struct OperationLease {
+    private(set) var owner:UUID?
+    mutating func begin(allowed:Bool = true) -> UUID? {
+        guard allowed, owner == nil else { return nil }
+        let id = UUID()
+        owner = id
+        return id
+    }
+    mutating func end(_ id:UUID) -> Bool {
+        guard owner == id else { return false }
+        owner = nil
+        return true
+    }
+}
 final class Model: ObservableObject {
     @Published var versions = [Product:VersionReport]()
     @Published var versionErrors = [Product:String]()
@@ -54,7 +78,14 @@ final class Model: ObservableObject {
     }
     var editing = false
     var checkID = 0
-    var lastScanStart:TimeInterval = 0
+    private var observationSequence:UInt64 = 0
+    var observationOrder = ObservationOrder()
+    var scanToken:ProbeCancellation?
+    var diagnosticTokens = [Service:ProbeCancellation]()
+    func nextObservation() -> UInt64 {
+        observationSequence += 1
+        return observationSequence
+    }
     let help = HelpPresenter()
     var helpService: Service? {
         get { help.service }
@@ -64,7 +95,21 @@ final class Model: ObservableObject {
     @Published var values = [Service:Reading]()
     @Published var date: Date?
     @Published var scanning = false
-    @Published var busy = false
+    @Published private(set) var busy = false
+    private var operationLease = OperationLease()
+    var updateMayTerminate = false
+    var canQuit:Bool { updateMayTerminate || (!busy && !shield.changingRelay) }
+    // All async mutating actions must hold this lease until they have finished
+    // their state transition; only the owner can clear it.
+    func beginOperation() -> UUID? {
+        guard let id = operationLease.begin(allowed:!busy && !shield.changingRelay) else { return nil }
+        busy = true
+        return id
+    }
+    func ownsOperation(_ id:UUID) -> Bool { operationLease.owner == id }
+    func endOperation(_ id:UUID) {
+        if operationLease.end(id) { busy = false }
+    }
     @Published var note: String?
     @Published var login = SMAppService.mainApp.status
     @Published var wake = (UserDefaults.standard.object(forKey:"wake") as? Bool) ?? true {
@@ -73,47 +118,66 @@ final class Model: ObservableObject {
     func refresh() {
         guard !scanning else { return }
         scanning = true
+        let token = ProbeCancellation()
+        scanToken = token
         let generation = checkID
         let services = visibleServices
-        let started = ProcessInfo.processInfo.systemUptime
+        let sequence = nextObservation()
         DispatchQueue.global(qos:.utility).async {
             let loginStatus = SMAppService.mainApp.status
-            let result = readings(services)
+            let result = token.run { readings(services) }
             DispatchQueue.main.async {
+                guard self.scanToken === token else { return }
+                self.scanToken = nil
                 self.scanning = false
-                guard generation == self.checkID else { self.refresh(); return }
-                self.lastScanStart = started
-                for (service,report) in self.reports where result[service] != report.reading || (Date().timeIntervalSince(report.date) > 120 && self.helpService != service) {
-                    self.reports.removeValue(forKey:service)
-                }
+                guard !token.cancelled, generation == self.checkID else { return }
                 if self.login != loginStatus { self.login = loginStatus }
-                if self.values != result { self.values = result }
-                self.date = Date()
+                var merged = self.values.filter { services.contains($0.key) }
+                var applied = false
+                for service in services {
+                    guard let reading = result[service], self.observationOrder.accept(service,sequence) else { continue }
+                    if let report = self.reports[service],
+                       reading != report.reading || (Date().timeIntervalSince(report.date) > 120 && self.helpService != service) {
+                        self.reports.removeValue(forKey:service)
+                    }
+                    merged[service] = reading
+                    applied = true
+                }
+                if self.values != merged { self.values = merged }
+                if applied || services.isEmpty { self.date = Date() }
             }
         }
     }
     func toggleLogin(_ on: Bool) {
+        guard !busy, !shield.changingRelay else { return }
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch { note = L("macOS не изменила автозапуск. Проверь раздел «Объекты входа» в Системных настройках.", "macOS couldn’t change startup settings. Check Login Items in System Settings.") }
         login = SMAppService.mainApp.status
     }
-    func open(_ service: Service) {
-        guard let url = service.url else { note = L("Не нашёл приложение \(service.rawValue) на этом Mac.", "Can’t find \(service.rawValue) on this Mac."); return }
+    func open(_ service: Service, completion:(() -> Void)? = nil) {
+        guard !busy || completion != nil else { return }
+        guard let url = service.url else {
+            note = L("Не нашёл приложение \(service.rawValue) на этом Mac.", "Can’t find \(service.rawValue) on this Mac.")
+            completion?()
+            return
+        }
         NSWorkspace.shared.openApplication(at:url,configuration:.init()) { _,error in
             DispatchQueue.main.async {
                 if error != nil { self.note = L("Не удалось открыть \(service.rawValue).", "Couldn’t open \(service.rawValue).") }
+                completion?()
                 self.refresh()
             }
         }
     }
     func action(_ service: Service, perform: @escaping () -> Bool) {
+        guard let operation = beginOperation() else { return }
         clearChecks()
-        busy = true
         DispatchQueue.global(qos:.userInitiated).async {
             let ok = perform()
             DispatchQueue.main.asyncAfter(deadline:.now()+1) {
-                self.busy = false
+                guard self.ownsOperation(operation) else { return }
+                self.endOperation(operation)
                 if !ok { self.note = L("Действие отменено или недоступно. Проверь \(service.rawValue) в самом приложении.", "The action was canceled or is unavailable. Check \(service.rawValue) in the original app.") }
                 self.refresh()
             }
@@ -311,7 +375,7 @@ struct Panel: View {
                 }
                 else { Text(model.interval == 0 ? L("Проверка вручную", "Manual checks") : L("Обновление статуса раз в \(model.interval) с", "Status updates every \(model.interval) s")) }
                 Spacer()
-                Button(L("Выйти из Flow", "Quit Flow")) { NSApp.terminate(nil) }.buttonStyle(PressStyle()).disabled(model.busy)
+                Button(L("Выйти из Flow", "Quit Flow")) { NSApp.terminate(nil) }.buttonStyle(PressStyle()).disabled(!model.canQuit)
             }.font(.system(size:11.5)).foregroundStyle(.secondary)
             }
         }.padding(.horizontal,17).padding(.top,15).padding(.bottom,14)

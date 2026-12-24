@@ -245,35 +245,45 @@ extension Model {
     func diagnose(_ services:[Service]) {
         let requested = Set(services).intersection(visibleServices).subtracting(testing)
         guard !requested.isEmpty && !busy else { return }
-        let generation = checkID
+        let generation = checkID, sequence = nextObservation()
+        let token = ProbeCancellation()
         testing.formUnion(requested)
-        for service in requested { reports.removeValue(forKey:service) }
+        for service in requested {
+            reports.removeValue(forKey:service)
+            diagnosticTokens[service] = token
+        }
         let start = ProcessInfo.processInfo.systemUptime
         let queue = DispatchQueue.global(qos:.userInitiated)
         queue.async {
-            let snapshot = readings(Array(requested))
+            let snapshot = token.run { readings(Array(requested)) }
             for service in requested {
-                guard let fresh = snapshot[service] else { continue }
                 queue.async {
-                    let output:Report
-                    if fresh.observation == .notInstalled {
-                        let hint = helpFor(service,fresh)
-                        output = Report(fresh,.inactive,hint.fact,[Evidence(L("Приложение", "Application"),L("Не найдено", "Not found"),nil)],hint.steps)
-                    } else {
-                    switch service {
-                    case .tg: output = checkTG(fresh)
-                    case .vpn: output = checkHapp(fresh)
-                    case .zap: output = checkZap(fresh)
-                    }
+                    guard !token.cancelled else { return }
+                    let output:Report? = snapshot[service].map { fresh in
+                        token.run {
+                            if fresh.observation == .notInstalled {
+                                let hint = helpFor(service,fresh)
+                                return Report(fresh,.inactive,hint.fact,[Evidence(L("Приложение", "Application"),L("Не найдено", "Not found"),nil)],hint.steps)
+                            }
+                            switch service {
+                            case .tg: return checkTG(fresh)
+                            case .vpn: return checkHapp(fresh)
+                            case .zap: return checkZap(fresh)
+                            }
+                        }
                     }
                     let delay = max(0,0.52-(ProcessInfo.processInfo.systemUptime-start))
                     DispatchQueue.main.asyncAfter(deadline:.now()+delay) {
-                        guard self.checkID == generation else { return }
+                        guard self.checkID == generation, self.diagnosticTokens[service] === token else { return }
+                        self.diagnosticTokens.removeValue(forKey:service)
                         self.testing.remove(service)
-                        // Never overwrite a newer connection state with a slow HTTPS result.
-                        if self.lastScanStart > start && self.values[service] != fresh { return }
+                        guard !token.cancelled, let fresh = snapshot[service], let output else { return }
+                        let latest = self.observationOrder.accept(service,sequence)
+                        // A later scan with the same reading does not invalidate
+                        // the detailed check; a different state must never be overwritten.
+                        guard latest || self.values[service] == fresh else { return }
                         self.reports[service] = output
-                        self.values[service] = fresh
+                        if latest { self.values[service] = fresh }
                         self.date = Date()
                     }
                 }
@@ -282,6 +292,12 @@ extension Model {
     }
     func clearChecks() {
         checkID += 1
+        chat.invalidatePending()
+        scanToken?.cancel()
+        scanToken = nil
+        scanning = false
+        for token in diagnosticTokens.values { token.cancel() }
+        diagnosticTokens.removeAll()
         reports.removeAll()
         testing.removeAll()
     }

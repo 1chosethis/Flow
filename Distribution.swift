@@ -1,6 +1,7 @@
 import AppKit
 import CryptoKit
 import CoreServices
+import Darwin
 
 enum HappSource:CaseIterable {
     case appStore, github
@@ -103,13 +104,20 @@ struct Release {
         }
         let releases = try product == .flow ? decoder.decode([GitHub].self,from:data) : [decoder.decode(GitHub.self,from:data)]
         let candidates = releases.filter { !$0.draft && (!$0.prerelease || product == .flow) && normalized($0.tag_name) != nil }
-        guard let entry = candidates.max(by:{ newer($1.tag_name,than:$0.tag_name) }), let version = normalized(entry.tag_name) else { throw invalid }
-        let filename = product.filename(version)
-        let expected = "https://github.com/\(product.repository)/releases/download/\(entry.tag_name)/\(filename)"
-        guard let asset = entry.assets.first(where:{$0.name == filename && $0.browser_download_url == expected}),
-              let url = URL(string:expected), (1...200_000_000).contains(asset.size),
-              let hash = asset.digest, hash.range(of:"^sha256:[0-9a-f]{64}$",options:.regularExpression) != nil else { throw invalid }
-        return Release(version:version,url:url,digest:String(hash.dropFirst(7)),size:asset.size,preview:entry.prerelease)
+        // A newer release without a compatible asset must not hide a known
+        // compatible older release (for example during a staged publication).
+        for entry in candidates.sorted(by:{ newer($0.tag_name,than:$1.tag_name) }) {
+            guard let version = normalized(entry.tag_name) else { continue }
+            let filename = product.filename(version)
+            let expected = "https://github.com/\(product.repository)/releases/download/\(entry.tag_name)/\(filename)"
+            guard let asset = entry.assets.first(where:{
+                $0.name == filename && $0.browser_download_url == expected &&
+                (1...200_000_000).contains($0.size) &&
+                $0.digest?.range(of:"^sha256:[0-9a-f]{64}$",options:.regularExpression) != nil
+            }), let url = URL(string:expected), let hash = asset.digest else { continue }
+            return Release(version:version,url:url,digest:String(hash.dropFirst(7)),size:asset.size,preview:entry.prerelease)
+        }
+        throw invalid
     }
     static func latest(_ product:Product) async throws -> Release {
         try parse(try await ReleaseHTTP.read(product.endpoint,limit:5_000_000),for:product)
@@ -151,28 +159,72 @@ final class ReleaseHTTP:NSObject,URLSessionTaskDelegate {
     }
 }
 
-// Staged on the destination volume. On a failed relaunch the old bundle can be swapped back.
+// Store filesystem identities, not a path-only check. A concurrent replacement
+// or a stale transaction must never cause us to swap or remove an unrelated app.
+struct DirectoryIdentity:Equatable {
+    let device:dev_t
+    let inode:ino_t
+    static func of(_ url:URL) -> Self? {
+        var info = stat()
+        guard lstat(url.path,&info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR) else { return nil }
+        return Self(device:info.st_dev,inode:info.st_ino)
+    }
+}
 struct Placement {
     let destination:URL
     let candidate:URL
     let replaced:Bool
+    let original:DirectoryIdentity?
+    let prepared:DirectoryIdentity
+    let staging:DirectoryIdentity
     var directory:URL { candidate.deletingLastPathComponent() }
+    var stagingUnchanged:Bool { DirectoryIdentity.of(directory) == staging }
+    var readyToExchange:Bool {
+        stagingUnchanged && DirectoryIdentity.of(candidate) == prepared && DirectoryIdentity.of(destination) == original
+    }
+    var installedUnchanged:Bool {
+        stagingUnchanged && DirectoryIdentity.of(destination) == prepared &&
+        (!replaced || DirectoryIdentity.of(candidate) == original)
+    }
     func exchange() throws {
+        guard readyToExchange else { throw Failure(L("Файлы обновления или приложения изменились. Обновление отменено.","The staged or installed app changed. Update canceled.")) }
         let flag = replaced ? RENAME_SWAP : RENAME_EXCL
         guard renamex_np(candidate.path,destination.path,UInt32(flag)) == 0 else {
             throw Failure(L("macOS не разрешила запись. Проверь права на папку или установи вручную со страницы выпусков.", "macOS denied the write. Check folder permissions or install from Releases."))
         }
+        guard installedUnchanged else { throw Failure(L("Файлы изменились во время замены. Резервная папка сохранена.","Files changed during replacement. The backup folder has been preserved.")+" "+directory.path) }
+    }
+    func rollback() throws {
+        guard replaced, original != nil, installedUnchanged,
+              renamex_np(candidate.path,destination.path,UInt32(RENAME_SWAP)) == 0,
+              readyToExchange else {
+            throw Failure(L("Не удалось безопасно восстановить прежнюю копию. Резервная папка сохранена.","Could not safely restore the previous copy. The backup folder has been preserved.")+" "+directory.path)
+        }
+    }
+    func removeEmptyStaging() {
+        guard stagingUnchanged, (try? fm.contentsOfDirectory(atPath:directory.path).isEmpty) == true else { return }
+        try? fm.removeItem(at:directory)
+    }
+    func discardPrepared() {
+        // Never remove an old application left after an exchange, or a directory
+        // that no longer has its original identity.
+        guard stagingUnchanged, DirectoryIdentity.of(candidate) == prepared else { return }
+        try? fm.removeItem(at:candidate)
+        removeEmptyStaging()
     }
     func finish() {
+        guard installedUnchanged else { return }
         if replaced { try? fm.trashItem(at:candidate,resultingItemURL:nil) }
-        if (try? fm.contentsOfDirectory(atPath:directory.path).isEmpty) == true { try? fm.removeItem(at:directory) }
+        removeEmptyStaging()
     }
     static func prepare(_ p:Product,_ release:Release,bytes:Data,existing:URL?,folder:URL) throws -> Self {
         guard p != .happ, p.minimumOK, p != .flow || existing != nil else { throw Failure(L("Установка недоступна для этой системы.", "Installation isn’t available on this system.")) }
         try release.validate(bytes)
         let name = p.name+".app"
         let destination = existing ?? folder.appendingPathComponent(name)
+        let original = existing.flatMap(DirectoryIdentity.of)
         if let existing {
+            guard original != nil else { throw Failure(L("Проверь путь к приложению.","Check the application path.")) }
             guard existing.pathExtension == "app", Product.metadata(existing)?["CFBundleIdentifier"] as? String == p.identifier,
                   try existing.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink == false else { throw Failure(L("Проверь путь к приложению.", "Check the application path.")) }
             if let current = p.version(at:existing), !Release.newer(release.version,than:current) {
@@ -192,18 +244,18 @@ struct Placement {
         let tmp = fm.temporaryDirectory.appendingPathComponent("flow-mount-"+UUID().uuidString)
         if p == .proxy {
             try fm.createDirectory(at:tmp,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
-            guard command("/usr/bin/hdiutil",["attach","-readonly","-nobrowse","-noautoopen","-mountpoint",tmp.path,archive.path]).0 == 0 else {
+            guard command("/usr/bin/hdiutil",["attach","-readonly","-nobrowse","-noautoopen","-mountpoint",tmp.path,archive.path],timeout:90).0 == 0 else {
                 _ = rmdir(tmp.path)
                 throw Failure(L("Не удалось открыть образ TG WS Proxy.", "Could not mount the TG WS Proxy disk image."))
             }
             defer {
-                if command("/usr/bin/hdiutil",["detach",tmp.path]).0 == 0 { _ = rmdir(tmp.path) }
+                if command("/usr/bin/hdiutil",["detach",tmp.path],timeout:45).0 == 0 { _ = rmdir(tmp.path) }
             }
             try fm.copyItem(at:tmp.appendingPathComponent(name),to:candidate)
         } else {
-            let listing = command("/usr/bin/unzip",["-Z1",archive.path])
+            let listing = command("/usr/bin/unzip",["-Z1",archive.path],timeout:30,outputLimit:16_000_000)
             guard listing.0 == 0, listing.1.split(separator:"\n").allSatisfy({ $0.hasPrefix(name+"/") && !$0.split(separator:"/").contains("..") }),
-                  command("/usr/bin/ditto",["-x","-k",archive.path,staging.path]).0 == 0 else { throw invalid }
+                  command("/usr/bin/ditto",["-x","-k",archive.path,staging.path],timeout:120).0 == 0 else { throw invalid }
         }
         try fm.removeItem(at:archive)
         let executable = candidate.appendingPathComponent("Contents/MacOS/"+(p == .proxy ? "TgWsProxy":p.name))
@@ -212,7 +264,7 @@ struct Placement {
               let info = Product.metadata(candidate),info["CFBundleIdentifier"] as? String == p.identifier,
               info["CFBundleExecutable"] as? String == executable.lastPathComponent, fm.isExecutableFile(atPath:executable.path),
               let version = info["CFBundleShortVersionString"] as? String, version == release.version || (p == .proxy && version == "1.0.0"),
-              command("/usr/bin/codesign",["--verify","--strict",candidate.path]).0 == 0 else { throw invalid }
+              command("/usr/bin/codesign",["--verify","--strict",candidate.path],timeout:60).0 == 0 else { throw invalid }
         if let min = info["LSMinimumSystemVersion"] as? String {
             let os = ProcessInfo.processInfo.operatingSystemVersion
             if Release.newer(min,than:"\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)") {
@@ -222,8 +274,60 @@ struct Placement {
         let quarantine:[String:Any] = [kLSQuarantineTypeKey as String:kLSQuarantineTypeWebDownload,
             kLSQuarantineOriginURLKey as String:p.homepage, kLSQuarantineDataURLKey as String:release.url]
         try (candidate as NSURL).setResourceValue(quarantine,forKey:.quarantinePropertiesKey)
+        guard let preparedID = DirectoryIdentity.of(candidate), let stagingID = DirectoryIdentity.of(staging),
+              DirectoryIdentity.of(destination) == original else { throw invalid }
         prepared = true
-        return Self(destination:destination,candidate:candidate,replaced:existing != nil)
+        return Self(destination:destination,candidate:candidate,replaced:existing != nil,
+                    original:original,prepared:preparedID,staging:stagingID)
+    }
+}
+
+// Private per-transaction acknowledgement. Only a launched Flow in the same
+// parent directory can acknowledge the exact random ticket, its PID and version.
+// No paths supplied on the command line are used outside this validated sibling.
+struct UpdateHealthTicket {
+    static let option = "--flow-update-health"
+    let directory:URL
+    let nonce:UUID
+    let version:String
+    var marker:URL { directory.appendingPathComponent("health-"+nonce.uuidString) }
+    var arguments:[String] { [Self.option,directory.lastPathComponent,nonce.uuidString,version] }
+    static func privateDirectory(_ url:URL) -> Bool {
+        var info = stat()
+        return lstat(url.path,&info) == 0 && info.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR) &&
+            info.st_uid == getuid() && info.st_mode & 0o077 == 0 &&
+            url.standardizedFileURL.path == url.resolvingSymlinksInPath().path
+    }
+    static func fromLaunch(_ args:[String], bundle:URL, version:String) -> Self? {
+        guard let i = args.firstIndex(of:option), i+3 < args.count, args[i+3] == version,
+              args[i+1].hasPrefix(".flow-update-"),
+              UUID(uuidString:String(args[i+1].dropFirst(".flow-update-".count))) != nil,
+              let nonce = UUID(uuidString:args[i+2]) else { return nil }
+        let parent = bundle.deletingLastPathComponent().resolvingSymlinksInPath()
+        let directory = parent.appendingPathComponent(args[i+1],isDirectory:true)
+        guard privateDirectory(directory) else { return nil }
+        return Self(directory:directory,nonce:nonce,version:version)
+    }
+    private func payload(_ pid:pid_t) -> Data {
+        Data(("FLOW-HEALTH-1\n"+nonce.uuidString+"\n"+String(pid)+"\n"+version+"\n").utf8)
+    }
+    func acknowledge(pid:pid_t) -> Bool {
+        guard Self.privateDirectory(directory) else { return false }
+        let fd = Darwin.open(marker.path,O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW,0o600)
+        guard fd >= 0 else { return false }
+        let handle = FileHandle(fileDescriptor:fd,closeOnDealloc:true)
+        do { try handle.write(contentsOf:payload(pid)); try handle.close(); return true }
+        catch { try? handle.close(); return false }
+    }
+    func matches(pid:pid_t) -> Bool {
+        guard Self.privateDirectory(directory) else { return false }
+        var info = stat()
+        guard lstat(marker.path,&info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
+              info.st_uid == getuid(), info.st_mode & 0o077 == 0, info.st_size <= 256 else { return false }
+        return (try? Data(contentsOf:marker)) == payload(pid)
+    }
+    func removeAcknowledgement(pid:pid_t) {
+        if matches(pid:pid) { try? fm.removeItem(at:marker) }
     }
 }
 
@@ -242,6 +346,11 @@ func testDistribution() throws {
     let data = try JSONSerialization.data(withJSONObject:[entry("1.0.0"),entry("1.2.0",preview:true),entry("1.3.0",draft:true)])
     let chosen = try Release.parse(data,for:.flow)
     precondition(chosen.preview && chosen.version == "1.2.0")
+    var missing = entry("1.4.0")
+    missing["assets"] = [[String:Any]]()
+    let compatible = try JSONSerialization.data(withJSONObject:[entry("1.0.0"),entry("1.2.0"),missing])
+    let fallbackRelease = try Release.parse(compatible,for:.flow)
+    precondition(fallbackRelease.version == "1.2.0")
     let report = VersionReport(path:Product.flow.installed,current:"1.0.0",release:chosen)
     precondition(report.flowUpdate(running:"1.1.9")?.version == "1.2.0")
     for current in ["1.2.0","1.2","1.10.0","—"] {

@@ -114,23 +114,36 @@ extension Model {
         } catch { note = L("Проверь, что Telegram установлен, а TG WS Proxy уже настроен.", "Make sure Telegram is installed and TG WS Proxy is configured.") }
     }
     func restartProxy(beforeStart:(() throws -> Void)? = nil) {
-        guard !busy else { return }
+        guard let operation = beginOperation() else { return }
         let apps = NSRunningApplication.runningApplications(withBundleIdentifier:tgID)
-        guard apps.count <= 1 else { note = L("Закрой лишнюю копию TG WS Proxy.", "Close the extra copy of TG WS Proxy."); return }
+        guard apps.count <= 1 else { endOperation(operation); note = L("Закрой лишнюю копию TG WS Proxy.", "Close the extra copy of TG WS Proxy."); return }
         let app = apps.first
-        if let app, !app.terminate() { note = L("TG WS Proxy не завершился. Выбери «Выход» в его меню.", "TG WS Proxy didn’t quit. Choose Quit in its menu."); return }
+        if let app, !app.terminate() {
+            endOperation(operation)
+            note = L("TG WS Proxy не завершился. Выбери «Выход» в его меню.", "TG WS Proxy didn’t quit. Choose Quit in its menu.")
+            return
+        }
         clearChecks()
-        busy = true
         func waitForExit(_ tries:Int) {
+            guard ownsOperation(operation) else { return }
             if app?.isTerminated == false {
-                if tries == 0 { busy = false; note = L("TG WS Proxy не завершился. Закрой его через меню и повтори.", "TG WS Proxy didn’t quit. Close it from its menu and retry."); return }
+                if tries == 0 { endOperation(operation); note = L("TG WS Proxy не завершился. Закрой его через меню и повтори.", "TG WS Proxy didn’t quit. Close it from its menu and retry."); return }
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.15) { waitForExit(tries-1) }
                 return
             }
             do { try beforeStart?() } catch { note = error.localizedDescription }
-            busy = false
-            open(.tg)
-            DispatchQueue.main.asyncAfter(deadline:.now()+2) { self.refresh() }
+            // Keep the lease (and prevent Cmd-Q) until the restart has actually
+            // been handed back by LaunchServices or the wait is bounded.
+            open(.tg) {
+                self.endOperation(operation)
+                DispatchQueue.main.asyncAfter(deadline:.now()+2) { self.refresh() }
+            }
+            DispatchQueue.main.asyncAfter(deadline:.now()+18) {
+                guard self.ownsOperation(operation) else { return }
+                self.endOperation(operation)
+                self.note = L("Запуск TG WS Proxy пока не подтверждён. Проверь приложение.","TG WS Proxy launch is not confirmed. Check the original app.")
+                self.refresh()
+            }
         }
         waitForExit(40)
     }
