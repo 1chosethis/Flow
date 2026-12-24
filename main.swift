@@ -80,13 +80,16 @@ final class Delegate: NSObject, NSApplicationDelegate {
             }
         }
         installMenu()
-        shieldSubscription = model.shield.$result.combineLatest(model.shield.$online,model.shield.$pending,model.shield.$verifying).sink { [weak self] report,online,pending,verifying in
+        shieldSubscription = model.shield.$result.combineLatest(model.shield.$online,model.shield.$pending,model.shield.$verifying)
+            .combineLatest(model.shield.$relay,model.shield.$relayError).sink { [weak self] diagnostics,relay,relayError in
             guard let button = self?.item?.button else { return }
+            let (report,online,pending,verifying) = diagnostics
             let offline = online == false
-            let issue = (report.map { !$0.healthy } ?? false) || (!verifying && !pending.isEmpty)
+            let dnsIssue = relayError != nil || [.scopeMismatch,.bypassed,.outage,.unconfirmed,.unremoved].contains(relay)
+            let issue = dnsIssue || (report.map { !$0.healthy } ?? false) || (!verifying && !pending.isEmpty)
             let symbol = offline ? "wifi.slash" : issue ? "exclamationmark.shield" : "point.3.connected.trianglepath.dotted"
             button.image = NSImage(systemSymbolName:symbol,accessibilityDescription:"Flow")
-            button.toolTip = "Flow · " + (offline ? L("Нет сети","Offline") : report?.headline ?? (issue ? L("Доступ не подтверждён","Access unconfirmed") : L("Подключения","Connections")))
+            button.toolTip = "Flow · " + (offline ? L("Нет сети","Offline") : dnsIssue ? L("Проверь DNS в Flow Shield","Review DNS in Flow Shield") : report?.headline ?? (issue ? L("Доступ не подтверждён","Access unconfirmed") : L("Подключения","Connections")))
         }
         model.shield.start()
         Task { @MainActor in model.pollFlow() }

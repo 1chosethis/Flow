@@ -256,6 +256,18 @@ final class FlowShield:ObservableObject {
     var relayProbe:Task<Void,Never>?
     var relayActivationWork:Task<Void,Never>?
     @Published var relayActivationPhase:String?
+    var relayMonitorGate = RelayMonitorPolicy.Gate()
+    var relayMonitorTask:Task<Void,Never>?
+    var relayRecoveryProbe:Task<RelayActivationPolicy.Evidence,Never>?
+    var relayMonitorBaseline:RelayActivationPolicy.Evidence?
+    var relayOwnedPort:Int?
+    var relayEnvironmentRevision:UInt64 = 0
+    var relayActivationNetworkChanged = false
+    var relayMonitorConcern = false
+    @Published var relayCleaningUp = false
+    @Published var relayMonitorNotice:String?
+    var relayWatch:RelayNetworkWatch?
+    var relaySimulation:Bool { simulation }
     @Published var section = 0
     @Published var auditTab = 0
     @Published var routeHost = ""
@@ -316,7 +328,9 @@ final class FlowShield:ObservableObject {
         schedule(soon:true)
     }
     func suspend() {
+        guard !asleep else { return }
         asleep = true
+        pauseRelayLifecycle()
         reset()
         networkRevision += 1
         schedule()
@@ -324,7 +338,7 @@ final class FlowShield:ObservableObject {
     func resume() {
         guard asleep else { return }
         asleep = false
-        if !simulation { refreshRelay() }
+        if !simulation { relayNetworkDidChange() }
         schedule(soon:true)
     }
     func schedule(soon:Bool = false,recheck:Bool = false) {
@@ -347,6 +361,10 @@ final class FlowShield:ObservableObject {
         }
     }
     func start() {
+        guard !simulation else { return }
+        relayWatch = RelayNetworkWatch { [weak self] event in
+            self?.relayNetworkDidChange(external:event.external,ownRegistration:event.ownRegistration)
+        }
         monitor.pathUpdateHandler = { [weak self] path in
             DispatchQueue.main.async {
                 guard let self, self.lastPath != path else { return }
@@ -356,13 +374,26 @@ final class FlowShield:ObservableObject {
                                 L("Следующая проверка сравнит результаты.","The next check will compare results."))
                     self.reset(keepVerification:self.verifying && path.status == .satisfied && !path.isConstrained && !path.isExpensive)
                 }
-                self.refreshRelay()
+                // NWPath equality can also change because the newly registered
+                // DNS service changed resolver availability. Treat only a
+                // substantive link/route-capability change here as an activation
+                // invalidation; the dynamic-store watcher sees external DNS
+                // and VPN changes independently.
+                let linkChanged = self.lastPath.map { old in
+                    old.status != path.status || old.supportsIPv4 != path.supportsIPv4 ||
+                    old.supportsIPv6 != path.supportsIPv6 || old.isConstrained != path.isConstrained ||
+                    old.isExpensive != path.isExpensive || Set(old.availableInterfaces.map(\.index)) != Set(path.availableInterfaces.map(\.index)) ||
+                    [NWInterface.InterfaceType.wifi,.cellular,.wiredEthernet,.loopback,.other].contains { old.usesInterfaceType($0) != path.usesInterfaceType($0) }
+                } ?? false
                 self.lastPath = path
                 let connected = path.status == .satisfied
                 if self.online == true && !connected { self.lastDrop = Date() }
                 self.online = connected
                 self.supportsIPv6 = path.supportsIPv6
                 self.savingData = path.isConstrained || path.isExpensive
+                // New connectivity is installed before invalidating/rechecking
+                // the DNS service, not after launching a stale marker worker.
+                self.relayNetworkDidChange(external:linkChanged)
                 self.schedule(soon:true)
             }
         }
@@ -432,7 +463,22 @@ final class FlowShield:ObservableObject {
     }
     @MainActor static func testSchedule() async {
         await RelayActivationPolicy.test()
+        await RelayMonitorPolicy.test()
         let shield = FlowShield(simulation:true)
+        // A simulated sleep cancels marker, monitor, and pending activation
+        // work, invalidates generation, and preserves only session evidence.
+        shield.relay = .answering(.quad9)
+        shield.relayMonitorBaseline = ["www.apple.com":1]
+        let (token,_) = shield.relayMonitorGate.request(now:0)
+        let marker = Task { try? await Task.sleep(nanoseconds:5_000_000_000); return () }
+        let follow = Task { try? await Task.sleep(nanoseconds:5_000_000_000); return () }
+        let activation = Task { try? await Task.sleep(nanoseconds:5_000_000_000); return () }
+        shield.relayProbe = marker; shield.relayMonitorTask = follow; shield.relayActivationWork = activation
+        shield.suspend()
+        precondition(marker.isCancelled && follow.isCancelled && activation.isCancelled && shield.relayActivationNetworkChanged)
+        precondition(!shield.relayMonitorGate.current(token) && shield.relay == .paused && shield.relayMonitorBaseline != nil)
+        await marker.value; await follow.value; await activation.value
+        shield.relayActivationWork = nil; shield.relay = .off; shield.relayMonitorBaseline = nil; shield.resume()
         let failed:Runner = { target,provider,_,v6 in
             precondition(!v6)
             return ShieldCheck(target:target,system:ShieldProbe(7,0),secure:ShieldProbe(7,0),resolver:provider)

@@ -55,8 +55,13 @@ extension RelayConfig {
         ]
     }
     static func matchesRegistration(_ dns:[String:Any]) -> Bool {
-        dns["ServerAddresses"] as? [String] == ["127.0.0.1"] &&
-        (dns["ServerPort"] as? Int).map{ (1...65535).contains($0) } == true &&
-        Set(dns["SupplementalMatchDomains"] as? [String] ?? []) == Set(matchDomains)
+        guard let domains = dns["SupplementalMatchDomains"] as? [String],
+              domains.count == matchDomains.count, Set(domains) == Set(matchDomains),
+              let orders = dns["SupplementalMatchOrders"] as? [Int],
+              orders.count == domains.count, orders.allSatisfy({ $0 == matchOrder }) else { return false }
+        return dns["ServerAddresses"] as? [String] == ["127.0.0.1"] &&
+            (dns["ServerPort"] as? Int).map{ (1...65535).contains($0) } == true &&
+            dns["SupplementalMatchDomainsNoSearch"] as? Bool == true &&
+            dns["SearchOrder"] as? Int == matchOrder && dns["ServerTimeout"] as? Int == 6
     }
 }

@@ -24,7 +24,7 @@ struct ShieldRow:View {
         if !shield.restored.isEmpty { return Reading(.up,L("Есть доступ","Reachable"),"") }
         if shield.online == false { return Reading(.error,L("Нет сети","Offline"),"") }
         switch shield.relay {
-        case .permission,.starting,.bypassed,.outage:
+        case .permission,.starting,.rechecking,.paused,.unconfirmed,.unremoved,.scopeMismatch,.bypassed,.outage:
             if let badge = shield.relay.badge { return badge }
         default:break
         }
