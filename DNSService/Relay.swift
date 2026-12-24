@@ -69,33 +69,55 @@ struct Question {
         }
         return answer
     }
-    func valid(_ data:Packet) -> Bool {
+    enum ResponseDisposition { case answer, retryQuery, malformed }
+    private func asciiFold(_ byte:UInt8) -> UInt8 {
+        (65...90).contains(byte) ? byte+32 : byte
+    }
+    func disposition(_ data:Packet) -> ResponseDisposition {
         guard data.count >= end, data[0] == 0, data[1] == 0,
-              data[2] & 0xfa == 0x80, [0,3].contains(data[3] & 15),
-              data[4] == 0, data[5] == 1, data[12..<end] == bytes[12..<end] else { return false }
-        // Check record bounds before accepting the upstream response.
+              data[2] & 0xf8 == 0x80, data[4] == 0, data[5] == 1,
+              data[(end-4)..<end] == bytes[(end-4)..<end],
+              zip(data[12..<(end-4)],bytes[12..<(end-4)]).allSatisfy({asciiFold($0.0)==asciiFold($0.1)})
+        else { return .malformed }
+        // A DNS name is case-insensitive. Label lengths and type/class still
+        // match exactly; rewrite the returned question to the client's
+        // original case before returning it. Compression offsets stay intact.
         var offset = end
+        var extendedCode:UInt8 = 0
         for field in [6,8,10] {
             for _ in 0..<(Int(data[field])*256+Int(data[field+1])) {
                 while true {
-                    guard offset < data.count else { return false }
+                    guard offset < data.count else { return .malformed }
                     let len = Int(data[offset]); offset += 1
                     if len == 0 { break }
                     if len >= 192 {
-                        guard offset < data.count else { return false }
+                        guard offset < data.count else { return .malformed }
                         let pointer = (len-192)*256+Int(data[offset])
-                        guard pointer >= 12, pointer < offset-1 else { return false }
+                        guard pointer >= 12, pointer < offset-1 else { return .malformed }
                         offset += 1
                         break
                     }
-                    guard len <= 63 else { return false }
+                    guard len <= 63 else { return .malformed }
                     offset += len
                 }
-                guard offset + 10 <= data.count else { return false }
+                guard offset + 10 <= data.count else { return .malformed }
+                if field == 10 && data[offset] == 0 && data[offset+1] == 41 {
+                    extendedCode = data[offset+4]
+                }
                 offset += 10 + Int(data[offset+8])*256 + Int(data[offset+9])
             }
         }
-        return offset == data.count
+        guard offset == data.count else { return .malformed }
+        // A matching, well-formed SERVFAIL/REFUSED/BADVERS is specific to
+        // this question. Retry via the other provider, but do not disable a
+        // healthy transport for unrelated names or address families.
+        return data[2] & 2 == 0 && extendedCode == 0 && [0,3].contains(data[3] & 15) ? .answer : .retryQuery
+    }
+    func restoreQuestion(_ data:Packet) -> Packet {
+        var answer = data
+        answer[0] = bytes[0]; answer[1] = bytes[1]
+        answer.replaceSubrange(12..<end,with:bytes[12..<end])
+        return answer
     }
 }
 
@@ -146,6 +168,11 @@ final class Relay {
         changed = time
         marker = provider.flatMap { SecureResolver.allCases.firstIndex(of:$0) }.map { UInt8($0+1) } ?? 4
     }
+    private func transportAvailable(_ provider:SecureResolver) {
+        lock.lock(); defer { lock.unlock() }
+        recovering.remove(provider)
+        cooldown[provider] = nil
+    }
     // Cheap answers do not need a worker or an upstream. REFUSED (not
     // NXDOMAIN) for requests outside our explicitly registered scope.
     func localReply(_ q:Question) -> Packet? {
@@ -162,14 +189,17 @@ final class Relay {
             guard remaining >= 100 else { break }
             guard begin(provider) else { continue }
             let limit = min(1400,remaining)
-            var answer = upstream(worker,provider,q.upstreamBytes,limit)
-            if now() <= finish && q.valid(answer) {
+            let answer = upstream(worker,provider,q.upstreamBytes,limit)
+            switch now() <= finish ? q.disposition(answer) : .malformed {
+            case .answer:
                 record(provider,failed:false)
                 if !tcp && answer.count > q.payloadLimit { return q.reply(answer[3] & 15,truncated:true) }
-                answer[0] = bytes[0]; answer[1] = bytes[1]
-                return answer
+                return q.restoreQuestion(answer)
+            case .retryQuery:
+                transportAvailable(provider)
+            case .malformed:
+                record(provider,failed:true)
             }
-            record(provider,failed:true)
         }
         record(nil,failed:true)
         return q.reply(2)

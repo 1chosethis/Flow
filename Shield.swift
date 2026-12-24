@@ -254,6 +254,8 @@ final class FlowShield:ObservableObject {
     @Published var relayError:String?
     @Published var changingRelay = false
     var relayProbe:Task<Void,Never>?
+    var relayActivationWork:Task<Void,Never>?
+    @Published var relayActivationPhase:String?
     @Published var section = 0
     @Published var auditTab = 0
     @Published var routeHost = ""
@@ -429,6 +431,7 @@ final class FlowShield:ObservableObject {
         }
     }
     @MainActor static func testSchedule() async {
+        await RelayActivationPolicy.test()
         let shield = FlowShield(simulation:true)
         let failed:Runner = { target,provider,_,v6 in
             precondition(!v6)

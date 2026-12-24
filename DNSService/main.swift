@@ -18,7 +18,7 @@ func selfTest() {
     precondition(order == SecureResolver.allCases)
     order = []
     _ = relay.resolve(query,worker:0,tcp:true)
-    precondition(order == [.google])
+    precondition(order == [.cloudflare,.google])
     func named(_ name:String) -> Packet {
         var result = Packet(query.prefix(12))
         for label in name.split(separator:".") {
@@ -31,9 +31,9 @@ func selfTest() {
         precondition(relay.resolve(named(name),worker:0,tcp:false)?[3] == 133)
     }
     precondition(relay.resolve(named("check."+RelayConfig.suffix),worker:0,tcp:false)?.last == 3)
-    precondition(order == [.google])
+    precondition(order == [.cloudflare,.google])
     let nx = Relay { _,_,data,_ in order.append(.quad9); return Question(data)!.reply(3) }
-    precondition(nx.resolve(query,worker:0,tcp:false)?[3] == 131 && order.count == 2)
+    precondition(nx.resolve(query,worker:0,tcp:false)?[3] == 131 && order.count == 3)
     let invalid = Relay { _,_,data,_ in Array(Question(data)!.reply(0,marker:1).dropLast()) }
     precondition(invalid.resolve(query,worker:0,tcp:false)?[3] == 130)
     let large = Relay { _,_,data,_ -> Packet in
@@ -83,6 +83,37 @@ func selfTest() {
     }
     _ = bounded.resolve(query,worker:0,tcp:false,deadline:time+0.2)
     precondition(failures == 1)
+    // DNS providers may canonicalize QNAME case in their response; return
+    // the client's original case and ID without modifying labels or offsets.
+    let mixed = named("WwW.ApPlE.CoM")
+    let casing = Relay { _,_,data,_ in
+        let q = Question(data)!
+        var canonical = data
+        for i in 12..<(q.end-4) where (65...90).contains(canonical[i]) { canonical[i] += 32 }
+        return Question(canonical)!.reply(0,marker:7)
+    }
+    precondition(casing.resolve(mixed,worker:0,tcp:false) == Question(mixed)!.reply(0,marker:7))
+    var wrong = mixed; wrong[13] = 120
+    let invalidResponse = Relay { _,_,data,_ in
+        var answer = Question(wrong)!.reply(0,marker:7)
+        answer[0] = data[0]; answer[1] = data[1]
+        return answer
+    }
+    precondition(invalidResponse.resolve(mixed,worker:0,tcp:false)?[3] == 130)
+    // A per-type failure cannot poison a provider for another host/family.
+    var attempted = [SecureResolver]()
+    let perType = Relay { _,provider,data,_ in
+        let q = Question(data)!
+        attempted.append(provider)
+        if provider == .quad9 && q.type == 28 { return q.reply(2) }
+        return q.reply(0,marker:1)
+    }
+    var aaaa = named("www.apple.com"); aaaa[aaaa.count-3] = 28
+    _ = perType.resolve(aaaa,worker:0,tcp:false)
+    precondition(attempted == [.quad9,.cloudflare])
+    attempted = []
+    precondition(perType.resolve(query,worker:0,tcp:false) == Question(query)!.reply(0,marker:1))
+    precondition(attempted == [.quad9])
     print("FlowDNS self-test passed")
 }
 
