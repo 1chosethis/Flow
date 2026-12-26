@@ -1,6 +1,6 @@
 # Flow for macOS
 
-[**Download Flow 1.1.1 for Mac**](https://github.com/1chosethis/Flow/releases/download/v1.1.1/Flow-1.1.1-macOS-universal.zip) · [SHA-256](https://github.com/1chosethis/Flow/releases/download/v1.1.1/SHA256SUMS.txt) · [Русский](README.md) · [Build notes in Russian](docs/BUILD.md) · [Windows](https://github.com/1chosethis/Flow-Windows) · [Arch Linux](https://github.com/1chosethis/Flow-Arch)
+[**Download Flow 1.2.0 for Mac**](https://github.com/1chosethis/Flow/releases/download/v1.2.0/Flow-1.2.0-macOS-universal.zip) · [SHA-256](https://github.com/1chosethis/Flow/releases/download/v1.2.0/SHA256SUMS.txt) · [Русский](README.md) · [Build notes in Russian](docs/BUILD.md) · [Windows](https://github.com/1chosethis/Flow-Windows) · [Arch Linux](https://github.com/1chosethis/Flow-Arch)
 
 Flow brings Happ, TG WS Proxy and ZapretMac together in the macOS menu bar. Click an app name to manage it or its status to investigate a connection problem.
 
@@ -9,13 +9,21 @@ Flow brings Happ, TG WS Proxy and ZapretMac together in the macOS menu bar. Clic
   <img src="docs/images/startup-en.png" width="46%" alt="Flow startup and language settings">
 </p>
 
+## Flow 1.2.0 · Flow Relay (beta)
+
+Open the fifth row to manage per-site profiles. Relay starts off. Choose System to check a homepage, or save two trusted HTTPS CONNECT or loopback SOCKS5 endpoints. Select a proxy and run Compare. Manual pins one path, Suggest recommends a change, and Auto makes a temporary choice after two connection failures and three successful alternative probes. With a detected VPN or uncertain route, only the selected path is checked.
+
+Checks sample homepage HTML, not playback or calls. Relay affects its own window only. No DNS changes or system-wide traffic interception. macOS 14+ is required for proxies and the site window. macOS 13 supports system checks and profiles. Disable any active experimental Flow DNS service before updating.
+
+[Release notes in Russian](docs/RELEASE.md) · [Previous release](https://github.com/1chosethis/Flow/releases/tag/v1.1.1)
+
 ## Flow 1.1.1 · DNS stability
 
 - Fixes relay behavior around shortened deadlines, stale timeout results, malformed DNS replies, and TCP load.
 - While Flow is running, it rechecks system DNS after network changes and wake. Rollback after confirmed repeated loss is limited to Flow’s own confirmed registration from the current app session; ambiguous DNS events may require manual activation again.
 - Before updating from 1.0.0 or 1.1.0, turn off any active Flow automatic DNS protection and confirm removal. **Live VPN compatibility is not yet verified in 1.1.1; keep automatic DNS protection off until a separate live check.** Local and independent regression tests passed but do not validate macOS service registration.
 
-[1.1.1 release notes (Russian)](docs/RELEASE.md) · [Previous release](https://github.com/1chosethis/Flow/releases/tag/v1.1.0)
+[1.1.1 release notes (Russian)](https://github.com/1chosethis/Flow/releases/tag/v1.1.1) · [Previous release](https://github.com/1chosethis/Flow/releases/tag/v1.1.0)
 
 ## Flow 1.1.0 · Reliability and privacy
 
@@ -72,9 +80,9 @@ The conversation stays in memory for up to eight exchanges. Clear it with the tr
 
 ## Getting started
 
-**Flow 1.1.1** targets macOS 13 or later on Apple Silicon and Intel. Build and regression checks were run on Apple Silicon. The build checks that every bundled Mach-O file includes arm64 and x86_64. Testing on physical Intel hardware and macOS 13 is pending.
+**Flow 1.2.0** targets macOS 13 or later on Apple Silicon and Intel. Build and regression checks were run on Apple Silicon. The build checks that every bundled Mach-O file includes arm64 and x86_64. Testing on physical Intel hardware and macOS 13 is pending.
 
-1. [Download the universal ZIP](https://github.com/1chosethis/Flow/releases/download/v1.1.1/Flow-1.1.1-macOS-universal.zip), extract it into Applications and open Flow. To build locally, run `zsh build.sh` and then `build/Flow.app/Contents/MacOS/Flow --check` with Swift 6.2+ and the macOS 26+ SDK.
+1. [Download the universal ZIP](https://github.com/1chosethis/Flow/releases/download/v1.2.0/Flow-1.2.0-macOS-universal.zip), extract it into Applications and open Flow. To build locally, run `zsh build.sh` and then `build/Flow.app/Contents/MacOS/Flow --check` with Swift 6.2+ and the macOS 26+ SDK.
 2. Click **Install** next to a missing client. Flow installs [TG WS Proxy](https://github.com/Flowseal/tg-ws-proxy) and [ZapretMac](https://github.com/Flowseal/zapret-mac-discord-youtube) from official releases and lets you choose the [Mac App Store](https://apps.apple.com/app/id6504287215?platform=mac) or [GitHub](https://github.com/Happ-proxy/happ-desktop/releases/latest) for Happ. Open each client once to complete setup. ZapretMac 1.1.2 requires macOS 14+. Bring your own subscription for Happ.
 3. Open Flow from the menu bar. Click the blue logo or press `⌘,` in the panel. Use **Apps** to hide unused clients or choose an installed application. Choose **Startup → Flow language** for English, Russian or Match macOS. Other system languages default to English.
 4. Click **Check** to test visible services. Click a red result for details, recovery steps and a retry button.
@@ -83,7 +91,7 @@ The conversation stays in memory for up to eight exchanges. Clear it with the tr
 
 ### If macOS blocks Flow
 
-Use these steps only if **Apple can’t verify Flow** or macOS can’t identify the developer. This build has an ad hoc signature and lacks Developer ID signing and Apple notarization. Proceed only if you trust the [download source](https://github.com/1chosethis/Flow/releases) and have verified the ZIP. To check the file in Downloads, run `shasum -a 256 ~/Downloads/Flow-1.1.1-macOS-universal.zip` in Terminal. Compare the result with [SHA256SUMS.txt](https://github.com/1chosethis/Flow/releases/download/v1.1.1/SHA256SUMS.txt). Stop if the hashes differ.
+Use these steps only if **Apple can’t verify Flow** or macOS can’t identify the developer. This build has an ad hoc signature and lacks Developer ID signing and Apple notarization. Proceed only if you trust the [download source](https://github.com/1chosethis/Flow/releases) and have verified the ZIP. To check the file in Downloads, run `shasum -a 256 ~/Downloads/Flow-1.2.0-macOS-universal.zip` in Terminal. Compare the result with [SHA256SUMS.txt](https://github.com/1chosethis/Flow/releases/download/v1.2.0/SHA256SUMS.txt). Stop if the hashes differ.
 
 1. Unzip the download, move **Flow.app** to **Applications** and double-click it. Click **Done** in the alert.
 2. Open **Apple menu → System Settings → Privacy & Security** and scroll down to **Security**.

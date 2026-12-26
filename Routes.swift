@@ -183,6 +183,21 @@ struct RoutePane:View {
 @available(macOS 14,*)
 @MainActor final class RouteWindow:NSObject,NSWindowDelegate,WKNavigationDelegate {
     private static var current:RouteWindow?
+    private static var relayWindow:RouteWindow?
+    private var relayLabel:String?
+    private var didFail:(()->Void)?
+    static func closeRelay() { relayWindow?.window.close() }
+    static func openRelay(host:String,route:SiteRoute?,label:String,failed:@escaping ()->Void) {
+        guard let url = URL(string:"https://"+host+"/"),SiteRoute.permitted(url) else { return }
+        closeRelay()
+        let controller = RouteWindow(url,nil)
+        controller.relayLabel = "Relay · beta · "+label
+        controller.didFail = failed
+        relayWindow = controller
+        controller.window.center()
+        controller.window.makeKeyAndOrderFront(nil)
+        controller.load(route)
+    }
     private let window = NSWindow(contentRect:NSRect(x:0,y:0,width:980,height:660),styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)
     private var browser:WKWebView?
     private let homepage:URL
@@ -192,7 +207,7 @@ struct RoutePane:View {
     private let message = NSTextField(wrappingLabelWithString:"")
     private var timer:Task<Void,Never>?
     private var activeNavigation:WKNavigation?
-    private var label:String { alternate ? L("Резерв","Backup") : L("Основной","Primary") }
+    private var label:String { relayLabel ?? (alternate ? L("Резерв","Backup") : L("Основной","Primary")) }
     static func open(host:String,primary:SiteRoute,backup:SiteRoute?) {
         guard let url = URL(string:"https://"+host+"/"), SiteRoute.permitted(url) else { return }
         current?.window.close()
@@ -230,16 +245,17 @@ struct RoutePane:View {
     }
     func windowWillClose(_ notification:Notification) {
         discard()
+        if Self.relayWindow === self { Self.relayWindow = nil }
         if Self.current === self { Self.current = nil }
     }
-    private func load(_ route:SiteRoute) {
+    private func load(_ route:SiteRoute?) {
         discard()
         window.title = "Flow · "+label+" · "+(homepage.host ?? "")
         window.titleVisibility = .visible
-        message.stringValue = L("Подключение через прокси…","Connecting via proxy…")
+        message.stringValue = L("Открываю страницу…","Opening page…")
         let config = WKWebViewConfiguration()
         let store = WKWebsiteDataStore.nonPersistent()
-        store.proxyConfigurations = [route.configuration()]
+        if let route { store.proxyConfigurations = [route.configuration()] }
         config.websiteDataStore = store
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         let view = WKWebView(frame:window.contentView!.bounds,configuration:config)
@@ -274,7 +290,7 @@ struct RoutePane:View {
             text = L("Проверь адрес и порт прокси. Для SOCKS5 запусти локальный клиент. Открой Flow Shield и попробуй снова.","Check the proxy address and port. Start the local client for SOCKS5. Reopen Flow Shield to retry.")
         }
         message.stringValue = label+" · "+ns.domain+" \(ns.code)\n\n"+text
-        if initial { discard() }
+        if initial { discard(); didFail?(); didFail = nil }
         else {
             // Keep committed content intact on subsequent failures; no
             // fallback or reload of a potentially state-changing request.
@@ -297,6 +313,7 @@ struct RoutePane:View {
         // eligible for backup. Keep the explicit explanation visible.
         backup = nil
         discard()
+        didFail?(); didFail = nil
         message.stringValue = L("Переход отменён: требуется поддерживаемая страница по HTTPS без пользовательского порта и учётных данных.","Navigation blocked: use a supported HTTPS page without a custom port or URL credentials.")
     }
     func webView(_ webView:WKWebView,didStartProvisionalNavigation navigation:WKNavigation!) {
@@ -311,7 +328,7 @@ struct RoutePane:View {
     }
     func webView(_ webView:WKWebView,didCommit navigation:WKNavigation!) {
         guard browser === webView, navigation === activeNavigation else { return }
-        initial = false; backup = nil
+        initial = false; backup = nil; didFail = nil
         timer?.cancel()
         window.title = "Flow · "+label+" · "+(webView.url?.host ?? "")
         webView.toolTip = nil
@@ -332,6 +349,13 @@ struct RoutePane:View {
     }
     func webView(_ webView:WKWebView,decidePolicyFor response:WKNavigationResponse,decisionHandler:@escaping (WKNavigationResponsePolicy)->Void) {
         guard browser === webView else { decisionHandler(.cancel); return }
+        if relayLabel != nil, initial, response.isForMainFrame, let http = response.response as? HTTPURLResponse, http.statusCode >= 400 {
+            decisionHandler(.cancel)
+            didFail?(); didFail = nil
+            timer?.cancel()
+            message.stringValue = "HTTP \(http.statusCode) · " + L("Сайт вернул ошибку. Проверь доступ в Flow Relay.","Site error. Check access in Flow Relay.")
+            return
+        }
         let blocked = !response.canShowMIMEType && response.isForMainFrame && initial
         if blocked { backup = nil; timer?.cancel() }
         decisionHandler(response.canShowMIMEType ? .allow : .cancel)

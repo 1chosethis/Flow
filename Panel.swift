@@ -290,7 +290,7 @@ struct FlowSwitch: ToggleStyle {
         }
     }
 }
-let panelSize = NSSize(width:426,height:412)
+let panelSize = NSSize(width:426,height:463)
 struct PressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) var reduce
     func makeBody(configuration:Configuration) -> some View {
@@ -426,6 +426,8 @@ struct Panel: View {
                     model.shield.focusedSite = nil
                     model.showingShield = true
                 }
+                Divider().padding(.leading,56)
+                RelayRow(desk:RelayDesk.shared)
             }.clipShape(RoundedRectangle(cornerRadius:18,style:.continuous))
             LoginOptions(model:model,full:false)
             AskBar(chat:model.chat,model:model)

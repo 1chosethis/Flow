@@ -15,7 +15,9 @@ codesign --verify --strict --verbose=2 build/Flow.app
 
 Ожидаемые результаты — строка `OK`, архитектуры `arm64` и `x86_64`, успешная проверка локальной подписи. Порядок архитектур может отличаться. Скрипт читает минимальную версию из `Info.plist`, собирает две версии исполняемого файла, объединяет их и локально подписывает пакет. Команда `--check` выполняет проверки на временных данных без изменения подключений. При обычном запуске Flow работает в строке меню.
 
-## Проверки 1.1.1
+## Проверки 1.2.0
+
+- `python3 -B Tests/relay_profiles.py` проверяет Flow Relay (beta) с имитацией ответов и отдельными настройками без сети. Команда `--check` основного приложения включает проверку схемы профилей и обработки HTML.
 
 - `build/Flow.app/Contents/MacOS/Flow --check-schedule` проверяет расписание, отмену, подтверждение восстановления и жизненный цикл автозащиты DNS на имитациях: поколения наблюдений, отмену при сне и изменении сети, условия собственной регистрации, проверку снятия и различие подтверждённого/неопределённого результата. Не выполняет системную регистрацию.
 - `python3 -B CommunityServer/test_server.py` проверяет счётчики и запросы на временном порту 127.0.0.1.
@@ -44,8 +46,8 @@ codesign --verify --strict --verbose=2 build/Flow.app
 
 ```sh
 cd build
-ditto -c -k --norsrc --keepParent Flow.app Flow-1.1.1-macOS-universal.zip
-shasum -a 256 Flow-1.1.1-macOS-universal.zip > SHA256SUMS.txt
+ditto -c -k --norsrc --keepParent Flow.app Flow-1.2.0-macOS-universal.zip
+shasum -a 256 Flow-1.2.0-macOS-universal.zip > SHA256SUMS.txt
 shasum -a 256 -c SHA256SUMS.txt
 ```
 

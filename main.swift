@@ -42,6 +42,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
     let wakeWork = WakeWork()
     let preview = CommandLine.arguments.contains("--preview")
     func applicationDidFinishLaunching(_ notification: Notification) {
+        model.shield.relayContextChanged = {
+            Task { @MainActor in RelayDesk.shared.invalidate() }
+        }
         makeWindow()
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(woke),name:NSWorkspace.didWakeNotification,object:nil)
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(woke),name:NSWorkspace.screensDidWakeNotification,object:nil)
@@ -131,6 +134,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         model.showPreferences()
     }
     @objc func sleeping() {
+        model.shield.relayContextChanged?()
         model.shield.suspend()
         model.chat.clear()
         model.chatting = false
@@ -366,7 +370,7 @@ func test() throws {
     }
     precondition(!Service.tg.matches(URL(fileURLWithPath:"/System/Applications/Calculator.app")))
     let first = placePanel(button:NSRect(x:30,y:860,width:24,height:24),screen:NSRect(x:0,y:30,width:1440,height:830),size:panelSize)
-    precondition(first.x == 8 && first.y == 442)
+    precondition(first.x == 8 && first.y == 854 - panelSize.height)
     for motion in LensMotion.allCases {
         let path = (0...240).map { motion.progress(at:motion.duration*Double($0)/240) }
         precondition(path.first == (motion == .opening ? 0:1) && path.last == (motion == .opening ? 1:0))
@@ -493,6 +497,7 @@ func test() throws {
     try testShield()
     testPathReport()
     testNetworkAudit()
+    try testRelayEngine()
     testSiteRoute()
     print("OK")
 }

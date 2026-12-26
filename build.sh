@@ -12,7 +12,7 @@ cp Flow.icns "$out/Contents/Resources/"
 minimum=$(/usr/bin/plutil -extract LSMinimumSystemVersion raw -o - Info.plist)
 xcrun swiftc -O -module-cache-path "$PWD/.build/cache" Intent.swift Training/main.swift -o .build/train
 .build/train Training/questions.txt "$out/Contents/Resources/Assistant.plist"
-sources=(Routes.swift Community.swift NetworkAudit.swift AuditPane.swift PathReport.swift ShieldViews.swift Resolvers.swift AutoDNS.swift SiteCheck.swift Shield.swift ShieldPane.swift Distribution.swift Updates.swift Intent.swift Assistant.swift Knowledge.swift Chat.swift Services.swift StatusHelp.swift Diagnostics.swift Panel.swift Tray.swift Controls.swift Proxy.swift Settings.swift main.swift)
+sources=(RelayEngine.swift RelayPanel.swift Routes.swift Community.swift NetworkAudit.swift AuditPane.swift PathReport.swift ShieldViews.swift Resolvers.swift AutoDNS.swift SiteCheck.swift Shield.swift ShieldPane.swift Distribution.swift Updates.swift Intent.swift Assistant.swift Knowledge.swift Chat.swift Services.swift StatusHelp.swift Diagnostics.swift Panel.swift Tray.swift Controls.swift Proxy.swift Settings.swift main.swift)
 for cpu in arm64 x86_64; do
   xcrun clang -O2 -target "$cpu-apple-macos$minimum" -c DNSService/transport.c -o ".build/transport-$cpu.o"
   xcrun swiftc -O -swift-version 5 -target "$cpu-apple-macos$minimum" \

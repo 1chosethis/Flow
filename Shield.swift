@@ -267,6 +267,7 @@ final class FlowShield:ObservableObject {
     @Published var relayCleaningUp = false
     @Published var relayMonitorNotice:String?
     var relayWatch:RelayNetworkWatch?
+    var relayContextChanged:(()->Void)?
     var relaySimulation:Bool { simulation }
     @Published var section = 0
     @Published var auditTab = 0
@@ -363,12 +364,14 @@ final class FlowShield:ObservableObject {
     func start() {
         guard !simulation else { return }
         relayWatch = RelayNetworkWatch { [weak self] event in
+            self?.relayContextChanged?()
             self?.relayNetworkDidChange(external:event.external,ownRegistration:event.ownRegistration)
         }
         monitor.pathUpdateHandler = { [weak self] path in
             DispatchQueue.main.async {
                 guard let self, self.lastPath != path else { return }
                 if self.lastPath != nil {
+                    self.relayContextChanged?()
                     self.networkRevision += 1
                     self.record(path.status == .satisfied ? L("Изменение сети","Path change") : L("Связь потеряна","Connection lost"),
                                 L("Следующая проверка сравнит результаты.","The next check will compare results."))

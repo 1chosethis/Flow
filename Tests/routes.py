@@ -52,6 +52,15 @@ extension RouteWindow {
         poll()
     }
 }
+if CommandLine.arguments[1] == "--relay-probe" {
+    Task {
+        let route = SiteRoute(CommandLine.arguments[2])!
+        let result = await RelayHTTP.probe("flow-check.example", via:route)
+        print("Relay probe:",result)
+        exit(result == .page ? 1 : 0)
+    }
+    dispatchMain()
+}
 if CommandLine.arguments[1] == "--args" {
     let args = SiteRoute(CommandLine.arguments[2])!.checkArguments("flow-check.example")!
     print(String(decoding:try JSONEncoder().encode(args),as:UTF8.self))
@@ -156,6 +165,9 @@ def run():
     site = (root/"SiteCheck.swift").read_text()
     src = SWIFT + "\nstruct SiteCheck {\n" + site[site.index("    static func domain"):site.index("    static func run")] + "}\n"
     src += routes[routes.index("struct SiteRoute:"):routes.index("private typealias RouteState")]
+    engine = (root/"RelayEngine.swift").read_text()
+    src += engine[engine.index("enum RelaySlot:"):engine.index("enum RelayPolicy")]
+    src += engine[engine.index("final class RelayHTTP"):engine.index("func testRelayEngine")]
     src += routes[routes.index("@available(macOS 14,*)\n@MainActor final class RouteWindow"):routes.index("func testSiteRoute()")] + MAIN
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory)
@@ -170,6 +182,15 @@ def run():
         success(path,context,False)
         socks,requests = server()
         secure,connections = server(context)
+        for endpoint,events in ((socks,requests),(secure,connections)):
+            result = subprocess.check_output([str(path/"test"),"--relay-probe",endpoint],cwd=path,timeout=15,text=True)
+            print(result.strip(),flush=True)
+            assert events, "Relay probe did not contact the configured local proxy"
+            if endpoint == socks:
+                assert b"flow-check.example\x01\xbb" in events,events
+            else:
+                assert "trust" in result,result
+            events.clear()
         def test(a,b):
             out = subprocess.check_output([str(path/"test"),a,b],cwd=path,timeout=38,text=True)
             print(out.strip(), flush=True)
